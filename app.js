@@ -1,0 +1,726 @@
+'use strict';
+const D = JSON.parse(document.getElementById('datos').textContent), dias = D.dias;
+const $ = id => document.getElementById(id);
+const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const nf = [0, 1].map(d => new Intl.NumberFormat('es', { minimumFractionDigits: d, maximumFractionDigits: d }));
+const num = (v, d = 0) => v == null ? '–' : nf[d].format(v);
+const hm = h => { if (h == null) return '–'; const m = Math.round(h * 60); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
+const hmL = h => { const m = Math.round(h * 60), q = Math.floor(m / 60); return q ? `${q} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`; };
+const reloj = m => { m = (Math.round(m) % 1440 + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+const lim = (x, a, b) => Math.max(a, Math.min(b, x));
+const media = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
+const dt = Object.fromEntries(Object.entries({ corta: { day: 'numeric', month: 'short' }, larga: { weekday: 'long', day: 'numeric', month: 'long' }, pildora: { weekday: 'short', day: 'numeric', month: 'short' } }).map(([k, o]) => { const f = new Intl.DateTimeFormat('es', o); return [k, s => f.format(new Date(s + 'T12:00:00'))]; }));
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const HOY = iso(new Date()), AYER = iso(new Date(Date.now() - 864e5));
+const [uf, uh] = D.actualizado.split(' '); // cuándo se descargaron los datos
+const abierto = d => d.fecha === HOY || d.fecha === uf; // al descargarlo el día aún no había acabado: sus totales son parciales
+// Preferencias y diario: se quedan en este navegador. La demo usa las suyas para no mezclarse.
+const RED = /^http/.test(location.protocol), NUBE = window.SH || null, PRE = NUBE ? 'sh.' : D.simulado ? 'demo-' : ''; // RED: abierto en el móvil. NUBE: desde github.io (nube.js) y no desde movil.py
+const leer = (k, def) => { try { return JSON.parse(localStorage.getItem(PRE + k)) ?? def; } catch { return def; } };
+const guardar = (k, v) => { try { localStorage.setItem(PRE + k, JSON.stringify(v)); return true; } catch { return false; } };
+const calma = matchMedia('(prefers-reduced-motion: reduce)');
+
+// Respeta el tamaño de texto elegido en el iPhone, hasta donde el diseño cabe entero.
+function letra() {
+  const r = document.documentElement;
+  if (CSS.supports('-webkit-touch-callout', 'none')) {
+    const p = document.createElement('p'); p.style.cssText = 'font:-apple-system-body;position:absolute;visibility:hidden'; document.body.append(p);
+    const px = parseFloat(getComputedStyle(p).fontSize) * 16 / 17; p.remove(); r.style.fontSize = `${Math.max(14, Math.min(px, Math.max(16, Math.min(innerWidth, 640) / 20))).toFixed(2)}px`;
+  }
+  const w = innerWidth / parseFloat(getComputedStyle(r).fontSize); r.classList.toggle('estrecho', w < 24); r.classList.toggle('minimo', w < 22);
+}
+letra();
+
+const ZONA = {
+  verde: { c: 'var(--alta)', obj: [14, 18], t: 'Listo para exigirte', o: 'de 14 a 18' },
+  amarillo: { c: 'var(--media)', obj: [10, 14], t: 'Día para dosificar', o: 'de 10 a 14' },
+  rojo: { c: 'var(--baja)', obj: [0, 10], t: 'Prioriza recuperar', o: 'por debajo de 10' },
+};
+// Métricas de «Mi panel». `mejor`: 1 si más es mejor, -1 si menos es mejor, 0 si solo importa salirse del rango.
+const MET = {
+  hrv: { t: 'HRV nocturna', u: 'ms', d: 0, mejor: 1, c: 'var(--azul)', v: d => d.hrv, q: 'Variación entre latidos mientras duermes. Alta para ti suele indicar que has asimilado la carga.' },
+  rhr: { t: 'Pulso en reposo', u: 'lpm', d: 0, mejor: -1, c: 'var(--azul)', v: d => d.rhr, q: 'Si sube varios latidos sobre tu media, puede ser fatiga, alcohol, calor o que estés incubando algo.' },
+  resp: { t: 'Respiración', u: 'rpm', d: 1, mejor: 0, c: 'var(--azul)', v: d => d.resp, q: 'Respiraciones por minuto dormido. Casi no cambia de una noche a otra; por eso una subida clara llama la atención.' },
+  horas: { t: 'Horas de sueño', u: 'h', d: 1, f: hm, mejor: 1, c: 'var(--sueno)', v: d => d.sueno_h, q: 'Tiempo dormido, sin contar los ratos despierto.' },
+  repara: { t: 'Sueño reparador', u: 'h', d: 1, f: hm, mejor: 1, c: 'var(--sueno)', v: d => d.profundo_h == null ? null : d.profundo_h + (d.rem_h || 0), q: 'Sueño profundo más REM: las fases en las que más se recuperan cuerpo y mente.' },
+  estres: { t: 'Estrés', u: '', d: 0, mejor: -1, parcial: 1, c: 'var(--teal)', v: d => d.estres, q: 'Media del día en la escala de Garmin, de 0 a 100.' },
+  pasos: { t: 'Pasos', u: '', d: 0, mejor: 1, parcial: 1, c: 'var(--strain)', v: d => d.pasos, q: 'Los que ha contado tu reloj en todo el día.' },
+  kcal: { t: 'Calorías activas', u: 'kcal', d: 0, mejor: 0, parcial: 1, c: 'var(--strain)', v: d => d.kcal, q: 'Las que gastas por moverte, sin contar las que tu cuerpo usa en reposo.' },
+  eficiencia: { t: 'Eficiencia del sueño', u: '%', d: 0, mejor: 1, c: 'var(--sueno)', v: d => d.eficiencia, q: 'Parte del tiempo que pasaste realmente dormido entre que te dormiste y te despertaste.' },
+  horario: { t: 'Desvío de horario', u: 'min', d: 0, mejor: -1, c: 'var(--sueno)', v: d => d.desvio_min, q: 'Cuánto te alejaste, de media, de la hora a la que te dormiste y te despertaste en las 4 noches anteriores.' },
+  peso: { t: 'Peso', u: 'kg', d: 1, mejor: 0, c: 'var(--teal)', v: d => d.peso, q: 'El último que apuntaste ese día en Salud, desde tu báscula o a mano.' },
+  grasa: { t: 'Grasa corporal', u: '%', d: 1, mejor: 0, c: 'var(--teal)', v: d => d.grasa, q: 'La que mide tu báscula, enviada desde Salud.' },
+  agua: { t: 'Agua', u: 'l', d: 1, mejor: 0, parcial: 1, c: 'var(--azul)', v: d => d.agua, q: 'La que has anotado en Salud durante el día.' },
+  comida: { t: 'Calorías comidas', u: 'kcal', d: 0, mejor: 0, parcial: 1, c: 'var(--aviso)', v: d => d.comida, q: 'Las que tu app de comidas ha enviado a Salud.' },
+  estres_n: { t: 'Estrés dormido', u: '', d: 0, mejor: -1, c: 'var(--sueno)', v: d => d.estres_sueno, q: 'Estrés medio de Garmin mientras dormías, de 0 a 100. Cuanto más bajo, más descansa el cuerpo.' },
+};
+const fmt = (m, v) => v == null ? '–' : m.f ? m.f(v) : num(v, m.d);
+const nivelEstres = v => v <= 25 ? ['Reposo', 'var(--azul)'] : v <= 50 ? ['Bajo', 'var(--teal)'] : v <= 75 ? ['Medio', 'var(--aviso)'] : ['Alto', 'var(--baja)'];
+
+const ico = (p, w = 18, g = 2) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${g}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const I = {
+  refresca: '<path d="M20 12a8 8 0 11-2.400-5.700M20 3.500V8h-4.500"/>', abajo: '<path d="M6 9.500l6 6 6-6"/>', lupa: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>', cal: '<rect x="4" y="5.500" width="16" height="14.500" rx="3"/><path d="M4 10h16M8.500 3v4M15.500 3v4"/>', pinza: '<path d="M5 9h14M5 15h14"/>', mas: '<path d="M12 6v12M6 12h12"/>', menos: '<path d="M6 12h12"/>', linea: '<path d="M4 16l5-6 4 4 7-8"/>',
+  der: '<path d="M9 5l7 7-7 7"/>', izq: '<path d="M15 5l-7 7 7 7"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', ok: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', ojo: '<path d="M12 6v8M12 18v.1"/>',
+  luna: '<path d="M20 14.5A8.5 8.5 0 019.500 4 8.500 8.500 0 1020 14.500z"/>', fuego: '<path d="M12 3c1 4 5.500 5.500 5.500 10.500a5.500 5.500 0 01-11 0C6.500 11 8 10 8.500 8c1.500.5 2 1.500 2.500 3 1-2 1.500-5 1-8z" fill="currentColor"/>',
+  reloj: '<rect x="6.500" y="6.500" width="11" height="11" rx="3.500"/><path d="M9 6.500L9.700 3h4.600l.7 3.500M9 17.500l.7 3.500h4.600l.7-3.500"/>',
+  pesas: '<path d="M7 7v10M4 9.500v5M17 7v10M20 9.500v5M7 12h10"/>', bici: '<circle cx="6" cy="16" r="3.500"/><circle cx="18" cy="16" r="3.500"/><path d="M6 16l4-7h5l3 7M10 9l3.500 7M14 6h2"/>',
+  raqueta: '<ellipse cx="14.500" cy="9" rx="5" ry="6" transform="rotate(40 14.500 9)"/><path d="M10.500 13.500L4 20"/>', pie: '<circle cx="13" cy="4.500" r="1.500"/><path d="M9 21l2.500-6 1-6 3.500 3 3 1M12.500 9L9 11v3M11.500 15l3.500 2 1 4"/>', rayo: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
+};
+const iconoAct = t => /strength/.test(t) ? I.pesas : /rid|cycl|bik/.test(t) ? I.bici : /padd|pickle|tennis|squash|racket/.test(t) ? I.raqueta : /walk|run|hik/.test(t) ? I.pie : I.rayo;
+
+/* ---------- Muelle: parte siempre del valor y la velocidad actuales, y se puede redirigir en cualquier momento ---------- */
+function muelle(x, paso) {
+  let v = 0, meta = x, k = 0, c = 0, id = 0, antes = 0, alAcabar = null;
+  const cuadro = t => {
+    let resto = Math.min((t - antes) / 1000, .25); antes = t;
+    while (resto > 0) { const h = Math.min(resto, 1 / 240); v += (k * (meta - x) - c * v) * h; x += v * h; resto -= h; }
+    if (Math.abs(meta - x) < m.eps && Math.abs(v) < m.eps * 20) { x = meta; v = 0; id = 0; paso(x); const f = alAcabar; alAcabar = null; f && f(); return; }
+    paso(x); id = requestAnimationFrame(cuadro);
+  };
+  const m = {
+    eps: .3, get x() { return x; }, get vivo() { return !!id; },
+    parar() { cancelAnimationFrame(id); id = 0; v = 0; alAcabar = null; return x; },
+    fijar(q) { m.parar(); x = q; paso(x); },
+    ir(a, { vel, amort = 1, resp = .36, fin } = {}) {
+      meta = a; alAcabar = fin || null; if (vel != null) v = vel;
+      if (calma.matches) { cancelAnimationFrame(id); id = 0; x = a; v = 0; paso(x); fin && fin(); return; }
+      k = (2 * Math.PI / resp) ** 2; c = 4 * Math.PI * amort / resp;
+      if (!id) { antes = performance.now(); id = requestAnimationFrame(cuadro); }
+    },
+  };
+  return m;
+}
+const proyectar = (v, d = .998) => v / 1000 * d / (1 - d);
+const goma = (o, dim) => o * dim * .55 / (dim + .55 * Math.abs(o));
+function rastro() { // velocidad del dedo en los últimos 100 ms, en px/s
+  let h = [];
+  return { pon(q, t) { h.push([q, t]); while (h.length > 2 && t - h[0][1] > 100) h.shift(); }, vel(t) { const a = h[0], b = h[h.length - 1]; return h.length < 2 || t - b[1] > 80 ? 0 : (b[0] - a[0]) / Math.max(b[1] - a[1], 1) * 1000; } };
+}
+
+/* ---------- Piezas ---------- */
+const CIR = 2 * Math.PI * 44;
+function aro(frac, color, txt, suf = '', obj) {
+  const arco = (a, b, st) => `<circle cx="50" cy="50" r="44" fill="none" transform="rotate(${-90 + 360 * a} 50 50)" stroke-dasharray="${CIR * (b - a)} ${CIR}" ${st}/>`;
+  return `<span class="aro"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44" fill="none" stroke="var(--pista)" stroke-width="6"/>${
+    obj ? arco(obj[0] / 21, obj[1] / 21, 'stroke="rgba(255,255,255,.34)" stroke-width="6"') + arco(obj[1] / 21 - .004, obj[1] / 21 + .004, 'stroke="#fff" stroke-width="6"') : ''}${
+    frac > 0 ? arco(0, Math.min(frac, 1), `class="arco" data-f="${Math.min(frac, 1)}" stroke="${color}" stroke-width="6" stroke-linecap="round"`) : ''}</svg><b class="n"><span class="cifra">${txt}</span>${suf && txt !== '–' ? `<small>${suf}</small>` : ''}</b></span>`;
+}
+const aroSueno = d => aro((d.sueno_rend || 0) / 100, 'var(--sueno)', num(d.sueno_rend), '%');
+const aroRec = d => aro((d.recovery || 0) / 100, d.zona ? ZONA[d.zona].c : '', num(d.recovery), '%');
+const aroStrain = d => aro((d.strain || 0) / 21, 'var(--strain)', num(d.strain, 1), '', d.zona && ZONA[d.zona].obj);
+const centro = (d, k) => d.rangos[k] ? (d.rangos[k].lo + d.rangos[k].hi) / 2 : null;
+const hora = s => s ? s.slice(11) : '–';
+const seg = (id, ops, en) => `<div class="seg" role="group" data-seg="${id}" style="--de:${ops.length};--en:${en}"><i></i>${ops.map((o, i) => `<button aria-pressed="${i === en}" data-i="${i}">${o}</button>`).join('')}</div>`;
+
+function resumen(d, vivo) {
+  if (d.recovery == null) return ['Todavía sin recuperación', d.noches_base < D.min_noches ? `Hacen falta ${D.min_noches} noches con datos para calcularla. Llevas ${d.noches_base}.` : 'Esta noche no tiene datos suficientes.'];
+  const z = ZONA[d.zona], hrv = centro(d, 'hrv'), rhr = centro(d, 'rhr'), mal = [], bien = [];
+  if (d.hrv && hrv) (d.hrv < hrv * .93 ? mal : d.hrv > hrv * 1.05 ? bien : []).push(`HRV ${d.hrv < hrv ? 'baja' : 'alta'} (${num(d.hrv)} ms; tu media es ${num(hrv)})`);
+  if (d.rhr && rhr) (d.rhr > rhr + 1.5 ? mal : d.rhr < rhr - 1.5 ? bien : []).push(`pulso en reposo ${d.rhr > rhr ? 'alto' : 'bajo'} (${num(d.rhr)})`);
+  if (d.sueno_rend != null) (d.sueno_rend < 78 ? mal : d.sueno_rend >= 90 ? bien : []).push(d.sueno_rend < 78 ? `poco sueño (${hmL(d.sueno_h)} de ${hmL(d.sueno_necesario_h)})` : 'sueño suficiente');
+  if (d.rangos.resp && d.rangos.resp.estado === 'alto') mal.push('respiración más alta de lo normal');
+  const lista = a => a.join(a.length > 2 ? ', ' : ' y ').replace(/, ([^,]*)$/, ' y $1');
+  const p1 = [bien.length && `A favor: ${lista(bien)}.`, mal.length && `En contra: ${lista(mal)}.`].filter(Boolean).join(' ') || 'Todas tus señales están cerca de lo normal.';
+  const s = d.strain, [lo, hi] = z.obj;
+  const p2 = s == null ? '' : vivo ? `Strain recomendado hoy: ${z.o}. Llevas ${num(s, 1)}${s > hi ? ', ya por encima.' : s >= lo && lo ? ', ya estás dentro.' : '.'}`
+    : abierto(d) ? `Hasta las ${uh} llevabas strain ${num(s, 1)}. Lo recomendado era ${z.o}.`
+    : `Cerraste con strain ${num(s, 1)}, ${s > hi ? 'por encima de' : s < lo ? 'por debajo de' : 'dentro de'} lo recomendado (${z.o}).`;
+  return [z.t, p1, p2];
+}
+const tend = (m, d, k) => { // valor de hoy frente a tu media de los 30 días anteriores
+  const i = dias.indexOf(d), b = media(dias.slice(Math.max(0, i - 30), i).map(m.v).filter(x => x != null)), v = m.v(d);
+  if (b == null || v == null) return ['', '–'];
+  if (m.parcial && abierto(d)) return ['', fmt(m, b)]; // el día no ha acabado: comparar con días enteros engañaría
+  const dif = (v - b) / b, plano = Math.abs(dif) < .03;
+  const c = plano || !m.mejor ? 'var(--tinta2)' : dif * m.mejor > 0 ? 'var(--teal)' : 'var(--aviso)';
+  return [`<i style="--c:${c}">${plano ? '=' : dif > 0 ? '▲' : '▼'}</i> `, fmt(m, b), c, dif];
+};
+function chispa(m, i) {
+  const a = dias.slice(Math.max(0, i - 13), i + 1).map(m.v), q = a.filter(x => x != null);
+  if (q.length < 2) return '<span class="chispa"></span>';
+  const lo = Math.min(...q), hi = Math.max(...q), X = j => 3 + 76 * j / (a.length - 1), Y = v => 25 - 20 * (v - lo) / (hi - lo || 1);
+  let p = '', ab = 0, u; a.forEach((v, j) => { if (v == null) { ab = 0; return; } p += `${ab ? 'L' : 'M'}${X(j).toFixed(1)} ${Y(v).toFixed(1)}`; ab = 1; u = j; });
+  return `<svg class="chispa" width="82" height="30" viewBox="0 0 82 30" aria-hidden="true"><path d="${p}" fill="none" stroke="${m.c}" stroke-width="1.800" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(u)}" cy="${Y(a[u])}" r="3" fill="#fff"/></svg>`;
+}
+const PLAN = [['Al máximo', 1], ['Rendir', .85], ['Ir tirando', .7]];
+let plan = leer('plan', 1), arriba = null; // `arriba`: hora de despertarse elegida a mano, en minutos
+const SEMANA = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados', 'domingos'];
+const despierto = media(dias.map(d => d.despierto_h).filter(x => x != null)) || .25;
+function noche(d) {
+  const w = d.despertar_manana; if (!w) return '';
+  const h = d.sueno_manana_h * PLAN[plan][1], a = arriba ?? w.min;
+  return `<div class="carta" id="noche"><button class="cab press" style="width:100%" data-abrir="sueno"><span class="rot">Sueño de esta noche</span>${ico(I.der, 16)}</button>
+    <div class="noche"><div><div class="n">${reloj(a - (h + despierto) * 60)}</div><span class="sub">Acuéstate</span></div><hr><div><div class="paso"><button data-desp="-15" aria-label="Despertar 15 minutos antes">${ico(I.menos, 14, 2.6)}</button><span class="n" aria-live="polite">${reloj(a)}</span><button data-desp="15" aria-label="Despertar 15 minutos después">${ico(I.mas, 14, 2.6)}</button></div><span class="sub">${a !== w.min ? 'Elegida por ti' : w.dia == null ? 'Tu hora habitual' : `Tu hora de los ${SEMANA[w.dia]}`}</span></div></div>
+    ${seg('plan', PLAN.map(p => p[0]), plan)}<p class="sub" style="margin-top:.7rem">${hmL(h)} de sueño, el ${PLAN[plan][1] * 100} % de lo que necesitas.</p></div>`;
+}
+const VITALES = ['hrv', 'rhr', 'resp', 'spo2'];
+
+function pagina(i) {
+  const d = dias[i], vivo = d.fecha === HOY, el = document.createElement('div');
+  el.className = 'pagina'; el.dataset.i = i;
+  const av = [];
+  if (D.simulado) av.push('Datos simulados: ningún número es tuyo.');
+  if (vivo && d.sueno_h == null) av.push(`Aún no hay sueño de esta noche. Sincroniza el reloj con Garmin Connect y ${RED ? 'actualiza' : 'vuelve a ejecutar whoop.sh'}.`);
+  if (d.recovery != null && d.sin_hrv) av.push('Esta noche no tiene HRV, así que la recuperación usa solo pulso en reposo y sueño.');
+  if (d.recovery != null && d.calibrando) av.push(`Calibrando tu línea base: ${d.noches_base} de ${D.noches_calibrado} noches.`);
+  const vit = VITALES.filter(k => d.rangos[k]), fuera = vit.filter(k => d.rangos[k].estado !== 'normal');
+  const cs = !vit.length ? 'var(--tinta2)' : fuera.length ? 'var(--aviso)' : 'var(--teal)';
+  const [et, ec] = d.estres == null ? ['Sin datos', 'var(--tinta2)'] : nivelEstres(d.estres);
+  const [t, ...ps] = resumen(d, vivo);
+  const filaSueno = d.sueno_h == null ? '' : `<button class="act press" style="--c:var(--sueno)" data-abrir="sueno" aria-label="Sueño: ${hmL(d.sueno_h)}, de ${hora(d.dormir)} a ${hora(d.despertar)}"><span class="placa n" style="--c:#56788f">${ico(I.luna)}${hm(d.sueno_h)}</span><span class="rot">Sueño</span><span class="horas n">${hora(d.dormir)}<br>${hora(d.despertar)}</span></button>`;
+  const acts = d.actividades.map(a => { const [h, m] = (a.hora || '0:0').split(':').map(Number);
+    return `<button class="act press" style="--c:var(--strain)" data-abrir="strain" aria-label="${esc(a.nombre)}: strain ${num(a.strain, 1)}${a.hora ? `, a las ${a.hora}, ${num(a.min)} minutos` : ''}"><span class="placa n" style="--c:#0077bd">${ico(iconoAct(a.tipo || ''))}${num(a.strain, 1)}</span><span class="rot">${esc(a.nombre)}</span><span class="horas n">${a.hora || '–'}<br>${a.hora ? reloj(h * 60 + m + a.min) : ''}</span></button>`; }).join('');
+  el.innerHTML = `
+    <div class="diales">${[['sueno', 'Sueño', aroSueno(d)], ['recovery', 'Recuperación', aroRec(d)], ['strain', 'Strain', aroStrain(d)]].map(([k, n, a]) => `<button class="dial press" data-abrir="${k}">${a}<span class="rot">${n}${ico(I.der, 11, 3)}</span></button>`).join('')}</div>
+    <div>${av.map(a => `<div class="aviso">${a}</div>`).join('')}</div>
+    ${tarjetaHoy(d, vivo, t, ps)}
+    <div class="duo">
+      <button class="carta press" data-abrir="salud" aria-label="Monitor de salud: ${!vit.length ? 'sin rango aún' : `${vit.length - fuera.length} de ${vit.length} métricas en rango`}"><span class="cab"><span class="rot">Monitor<br>de salud</span>${ico(I.der, 16)}</span><span class="mini" style="--c:${cs}"><span class="chapa">${ico(fuera.length ? I.ojo : I.ok, 18, 3)}</span><span><span class="rot">${!vit.length ? 'Sin rango aún' : fuera.length ? 'Fuera de rango' : 'En rango'}</span><br><span class="sub">${vit.length - fuera.length}/${vit.length} métricas</span></span></span></button>
+      <button class="carta press" data-abrir="estres" aria-label="Monitor de estrés: ${et}, ${num(d.estres)}, ${vivo ? 'hasta ahora' : abierto(d) ? `hasta las ${uh}` : 'media del día'}"><span class="cab"><span class="rot">Monitor<br>de estrés</span>${ico(I.der, 16)}</span><span class="mini" style="--c:${ec}"><span class="chapa n">${num(d.estres)}</span><span><span class="rot">${et}</span><br><span class="sub">${vivo ? 'Hasta ahora' : abierto(d) ? `Hasta las ${uh}` : 'Media del día'}</span></span></span></button>
+    </div>
+    <div class="cuerpo">
+      <div><h2>Mi día</h2><div class="pila">
+        <div class="carta"><span class="rot">Actividades</span><div class="acts">${filaSueno + acts || '<p class="sub">Nada registrado este día.</p>'}</div></div>
+        ${vivo || (d.fecha === AYER && i === dias.length - 1 && new Date().getHours() < 5) ? noche(d) : ''}${i ? diarioHtml(i) : ''}
+      </div></div>
+      <div><div class="tit2"><h2>Mi panel</h2><button data-abrir="editar">Editar</button></div><div class="carta filas">${visibles().map(k => { const m = MET[k], [f, b] = tend(m, d, k);
+        return `<button class="fila press" data-abrir="${k === 'estres' ? 'estres' : 'met:' + k}" aria-label="${m.t}: ${fmt(m, m.v(d))} ${m.u}. Tu media: ${b}"><span class="rot">${m.t}</span>${chispa(m, i)}<span class="val"><span class="n" style="color:var(--tinta)">${fmt(m, m.v(d))} <small>${m.u}</small></span><span>${f}${b}</span></span>${ico(I.der, 14)}</button>`; }).join('')}</div>
+        <p class="sub" style="margin:.6rem .2rem 0;font-size:.8rem">Debajo de cada valor, tu media de los 30 días anteriores.</p></div>
+    </div>
+    ${lejos(i)}`;
+  return el;
+}
+
+/* ---------- Días: se arrastran 1:1, conservan el impulso y se pueden agarrar en pleno movimiento ---------- */
+const cinta = $('dias'), pags = new Map();
+let sel = Math.max(0, dias.findLastIndex(d => d.recovery != null || d.sueno_h != null)), ancho = 1;
+if (dias[dias.length - 1].fecha === HOY && new Date().getHours() >= 12) sel = dias.length - 1;
+let sitio = null; try { sitio = JSON.parse(sessionStorage.getItem(PRE + 'sitio')); sessionStorage.removeItem(PRE + 'sitio'); } catch {} // dónde estabas antes de actualizar
+if (sitio && sitio.hoy === HOY && dias.some(d => d.fecha === sitio.f)) sel = dias.findIndex(d => d.fecha === sitio.f); else sitio = null;
+const notas = d => [d.sueno_rend, d.recovery, d.strain];
+const pos = muelle(sel, p => { colocar(p); });
+pos.eps = .0005;
+function poner(i) { if (i < 0 || i >= dias.length || pags.has(i)) return; const e = pagina(i); pags.set(i, e); cinta.append(e); }
+function colocar(p) {
+  const c = lim(Math.round(p), 0, dias.length - 1);
+  if (c !== sel) { sel = c; rotular(); }
+  [c, Math.floor(p), Math.ceil(p)].forEach(poner);
+  for (const [i, e] of pags) {
+    if (Math.abs(i - p) > 1.6 && Math.abs(i - c) > 1) { e.remove(); pags.delete(i); continue; }
+    e.classList.toggle('vecina', i !== c); e.inert = i !== c;
+    const x = (i - p) * ancho; e.style.transform = x ? `translate3d(${x.toFixed(2)}px,0,0)` : ''; e.style.visibility = Math.abs(i - p) < 1 ? '' : 'hidden';
+  }
+}
+const vecinos = () => (window.requestIdleCallback || (f => setTimeout(f, 60)))(() => { if (!pos.vivo) { poner(sel - 1); poner(sel + 1); colocar(pos.x); } });
+function rotular() {
+  const f = dias[sel].fecha;
+  $('fecha').innerHTML = `<span>${f === HOY ? 'Hoy' : f === AYER ? 'Ayer' : dt.pildora(f).replace(/[,.]/g, '')}</span>${ico(I.abajo, 12, 3)}`; // la flecha avisa de que se abre
+  $('fecha').setAttribute('aria-label', `${dt.larga(f)}. Abrir calendario y buscador`); $('voz').textContent = dt.larga(f);
+  $('antes').disabled = !sel; $('despues').disabled = sel === dias.length - 1;
+  const d = dias[sel], m = (f, c, t) => `<span><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke-width="4" aria-hidden="true"><circle cx="10" cy="10" r="8" stroke="rgba(255,255,255,.2)"/><circle cx="10" cy="10" r="8" stroke="${c}" transform="rotate(-90 10 10)" stroke-dasharray="${50.27 * lim(f || 0, 0, 1)} 51"/></svg>${t}</span>`;
+  $('mini').innerHTML = m(d.sueno_rend / 100, 'var(--sueno)', num(d.sueno_rend)) + m(d.recovery / 100, d.zona ? ZONA[d.zona].c : 'none', num(d.recovery)) + m(d.strain / 21, 'var(--strain)', num(d.strain, 1));
+  $('mini').setAttribute('aria-label', `Sueño ${num(d.sueno_rend)}, recuperación ${num(d.recovery)}, strain ${num(d.strain, 1)}. Volver arriba`);
+}
+let destino = sel;
+const irA = (i, o = {}) => { destino = lim(i, 0, dias.length - 1); pos.ir(destino, { fin: vecinos, ...o }); };
+// Un salto largo entra desde el día de al lado: no hace pasar por delante todos los del medio.
+const saltarA = i => { const s = Math.sign(i - pos.x); if (Math.abs(i - pos.x) > 1.5) pos.fijar(i - s); scrollTo({ top: 0, behavior: calma.matches ? 'auto' : 'smooth' }); irA(i); };
+function rehacer() { pags.forEach(e => e.remove()); pags.clear(); colocar(pos.x); vecinos(); }
+$('antes').onclick = () => irA(destino - 1); $('despues').onclick = () => irA(destino + 1);
+
+let g = null, tragar = false;
+cinta.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' || g) return;
+  tragar = false; g = { id: e.pointerId, x: e.clientX, y: e.clientY, p: pos.x, ok: false, r: rastro() };
+  if (pos.vivo) { g.p = pos.parar(); g.ok = tragar = true; cinta.setPointerCapture(e.pointerId); } // agarrado en movimiento
+  g.r.pon(e.clientX, e.timeStamp);
+});
+cinta.addEventListener('pointermove', e => {
+  if (!g || e.pointerId !== g.id) return;
+  let dx = e.clientX - g.x; const dy = e.clientY - g.y;
+  if (!g.ok) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) { g = null; return; }
+    if (Math.abs(dx) < 10) return;
+    g.ok = tragar = true; g.x = e.clientX; dx = 0; cinta.setPointerCapture(e.pointerId);
+  }
+  g.r.pon(e.clientX, e.timeStamp);
+  let p = g.p - dx / ancho; const fin = dias.length - 1;
+  if (p < 0) p = goma(p, 1); else if (p > fin) p = fin + goma(p - fin, 1);
+  pos.fijar(p);
+});
+const soltar = e => {
+  if (!g || e.pointerId !== g.id) return;
+  const { ok, r, p } = g; g = null; if (!ok) return;
+  const v = e.type === 'pointercancel' ? 0 : -r.vel(e.timeStamp) / ancho, base = Math.round(p);
+  irA(lim(Math.round(pos.x + proyectar(v)), base - 1, base + 1), { vel: v, amort: Math.abs(v) > .6 ? .86 : 1, resp: .38 });
+};
+cinta.addEventListener('pointerup', soltar); cinta.addEventListener('pointercancel', soltar);
+// Trackpad: dos dedos en horizontal. Al pasar de día se ignora la inercia que macOS sigue enviando.
+let rueda = 0, base0 = 0, hecho = false, pausa = 0;
+cinta.addEventListener('wheel', e => {
+  if (!rueda && !hecho && Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+  e.preventDefault(); clearTimeout(pausa);
+  pausa = setTimeout(() => { if (!hecho && rueda) irA(base0); rueda = 0; hecho = false; }, 110);
+  if (hecho) return;
+  if (!rueda) { pos.parar(); base0 = destino; }
+  rueda += e.deltaX || .01; const p = base0 + rueda / ancho, fin = dias.length - 1;
+  if (Math.abs(rueda) > 110 && p > 0 && p < fin) { hecho = true; irA(base0 + Math.sign(rueda), { vel: Math.sign(rueda) * 1.5, resp: .4 }); return; }
+  pos.fijar(p < 0 ? goma(p, 1) : p > fin ? fin + goma(p - fin, 1) : p);
+}, { passive: false });
+addEventListener('click', e => { if (tragar && cinta.contains(e.target)) { e.stopPropagation(); e.preventDefault(); } tragar = false; }, true);
+
+/* ---------- Gráficas: el dedo o el ratón mueve la lectura; con teclado, las flechas ---------- */
+function grafica(caja, { n, alto = 180, min, max, ticks, fmtY = num, etX, dibujar, lectura, en, aria, der = 4 }) {
+  const W = Math.max(260, caja.clientWidth), izq = 30, aba = 22, arr = 8, paso = (W - izq - der) / n;
+  const X = i => izq + paso * (i + .5), Y = v => alto - aba - (lim(v, min, max) - min) / (max - min) * (alto - arr - aba);
+  caja.innerHTML = `<div class="lectura" aria-live="polite"></div><svg viewBox="0 0 ${W} ${alto}" height="${alto}" tabindex="0" role="img" aria-label="${aria}. Usa las flechas para recorrerla.">
+    ${ticks.map(t => `<line x1="${izq}" x2="${W - der}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--linea)"/><text x="${izq - 7}" y="${Y(t) + 4}" text-anchor="end">${fmtY(t)}</text>`).join('')}
+    <rect class="cursor" y="${arr}" height="${alto - arr - aba}" width="${Math.max(paso, 3)}" rx="3"/>${dibujar(X, Y, paso)}
+    ${Array.from({ length: n }, (_, i) => etX(i)).map((t, i) => t ? `<text x="${lim(X(i), izq + 10, W - t.length * 3.6)}" y="${alto - 5}" text-anchor="middle">${t}</text>` : '').join('')}</svg>`;
+  const svg = caja.querySelector('svg'), cur = svg.querySelector('.cursor'), lec = caja.querySelector('.lectura'); let act = -1;
+  const ver = i => { i = lim(i, 0, n - 1); if (i === act) return; act = i; cur.setAttribute('x', X(i) - Math.max(paso, 3) / 2); const [v, t, r = ''] = lectura(i); lec.innerHTML = `<span class="n">${v}</span><span class="sub">${t}</span><span class="sub">${r}</span>`; };
+  const mover = e => { const b = svg.getBoundingClientRect(); ver(Math.floor(((e.clientX - b.left) / b.width * W - izq) / paso)); };
+  let ini = null, lee = false; // con el dedo: en horizontal lee, en vertical desplaza la ficha sin tocar la lectura
+  svg.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') return mover(e); ini = e; lee = false; });
+  svg.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') return mover(e); if (!ini) return; if (!lee && Math.abs(e.clientX - ini.clientX) > 6) { lee = true; svg.setPointerCapture(e.pointerId); } if (lee) mover(e); });
+  svg.addEventListener('pointerup', e => { if (ini && !lee && Math.abs(e.clientY - ini.clientY) < 10) mover(e); ini = null; }); svg.addEventListener('pointercancel', () => { ini = null; });
+  svg.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') ver(en); });
+  svg.addEventListener('keydown', e => { const q = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (q) { e.preventDefault(); e.stopPropagation(); ver(act + q); } });
+  ver(en);
+}
+const col = (x, y0, y, w, c) => { const h = y0 - y, r = Math.min(4, h, w / 2); return h <= 0 ? '' : `<path d="M${x - w / 2} ${y0}V${y + r}q0 ${-r} ${r} ${-r}h${w - 2 * r}q${r} 0 ${r} ${r}V${y0}Z" fill="${c}"/>`; };
+const traza = (a, X, Y) => { let p = '', ab = 0; a.forEach((v, i) => { if (v == null) { ab = 0; return; } p += `${ab ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`; ab = 1; }); return p; };
+const escala = (lo, hi) => { const s = [1, 2, 5, 10, 20, 50].find(q => (hi - lo) / q <= 4) || 100, a = Math.floor(lo / s) * s, b = Math.max(Math.ceil(hi / s) * s, a + s); return [a, b, Array.from({ length: Math.round((b - a) / s) + 1 }, (_, i) => a + i * s)]; };
+
+const PER = [['Semana', 7], ['Mes', 30], ['2 meses', 60]]; let per = 1;
+function tendencia(caja, k, i) {
+  const fin = Math.max(i, Math.min(PER[per][1], dias.length) - 1), v = dias.slice(Math.max(0, fin - PER[per][1] + 1), fin + 1), n = v.length, en = v.indexOf(dias[i]);
+  const salto = n <= 7 ? 1 : Math.ceil(n / 5), etX = j => (n - 1 - j) % salto ? '' : n <= 7 ? dt.pildora(v[j].fecha).replace(/[,.]/g, '').split(' ').slice(0, 2).join(' ') : dt.corta(v[j].fecha);
+  const w = p => lim(p - 2, 2, 22), base = { n, etX, en };
+  const med = (f, q) => { const m = media(v.map(q).filter(x => x != null)); return m == null ? '' : `Media ${f(m)}`; };
+  if (k === 'recovery') return grafica(caja, { ...base, min: 0, max: 100, ticks: [0, 34, 67, 100], aria: 'Recuperación por día', dibujar: (X, Y, p) => v.map((d, j) => d.recovery == null ? '' : col(X(j), Y(0), Y(d.recovery), w(p), ZONA[d.zona].c)).join(''), lectura: j => [v[j].recovery == null ? '–' : v[j].recovery + ' %', dt.larga(v[j].fecha), med(x => num(x) + ' %', d => d.recovery)] });
+  if (k === 'strain') return grafica(caja, { ...base, min: 0, max: 21, ticks: [0, 7, 14, 21], aria: 'Strain por día', dibujar: (X, Y, p) => v.map((d, j) => d.strain == null ? '' : col(X(j), Y(0), Y(d.strain), w(p), 'var(--strain)')).join(''), lectura: j => [num(v[j].strain, 1), dt.larga(v[j].fecha), med(x => num(x, 1), d => d.strain)] });
+  if (k === 'sueno') { const mx = Math.ceil(Math.max(10, ...v.map(d => Math.max(d.sueno_h || 0, d.sueno_necesario_h))) / 2) * 2;
+    return grafica(caja, { ...base, min: 0, max: mx, ticks: [0, mx / 2, mx], fmtY: t => t + ' h', aria: 'Horas dormidas y necesarias por día', dibujar: (X, Y, p) => v.map((d, j) => (d.sueno_h == null ? '' : col(X(j), Y(0), Y(d.sueno_h), w(p), 'var(--sueno)')) + `<rect x="${X(j) - w(p) / 2 - .5}" y="${Y(d.sueno_necesario_h) - 1}" width="${w(p) + 1}" height="2" fill="var(--teal)"/>`).join(''), lectura: j => [hm(v[j].sueno_h), `de ${hm(v[j].sueno_necesario_h)} · ${dt.corta(v[j].fecha)}`, med(hm, d => d.sueno_h)] }); }
+  const m = MET[k], a = v.map(m.v), rs = v.map(d => d.rangos[k]), q = [...a.filter(x => x != null), ...rs.filter(Boolean).flatMap(r => [r.lo, r.hi])];
+  if (!q.length) { caja.innerHTML = '<p class="sub">Sin datos en este periodo.</p>'; return; }
+  const [min, max, ticks] = escala(Math.min(...q), Math.max(...q));
+  grafica(caja, { ...base, min, max, ticks, der: 8, aria: `${m.t} por día`, lectura: j => [`${fmt(m, a[j])}${a[j] == null ? '' : ' ' + m.u}`, dt.larga(v[j].fecha), med(x => fmt(m, x), m.v)],
+    dibujar: (X, Y) => { let b = '', tr = []; const echar = () => { if (tr.length > 1) b += `<path d="M${tr.map(j => `${X(j)} ${Y(rs[j].hi)}`).join('L')}L${tr.reverse().map(j => `${X(j)} ${Y(rs[j].lo)}`).join('L')}Z" fill="rgba(255,255,255,.07)"/>`; tr = []; };
+      rs.forEach((r, j) => r ? tr.push(j) : echar()); echar();
+      return b + `<path d="${traza(a, X, Y)}" fill="none" stroke="${m.c}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` + (n <= 30 ? a.map((x, j) => x == null ? '' : `<circle cx="${X(j)}" cy="${Y(x)}" r="${j === en ? 4.5 : 2.5}" fill="${j === en ? '#fff' : m.c}"/>`).join('') : a[en] == null ? '' : `<circle cx="${X(en)}" cy="${Y(a[en])}" r="4.5" fill="#fff"/>`); } });
+}
+const secTend = `<section><p class="rot">Tendencia</p>${seg('per', PER.map(p => p[0]), 1)}<div class="graf" data-g="tend"></div>`;
+const barra = (t, frac, c, v) => `<div><span>${t}</span><span class="p"><i style="width:${lim(frac, 0, 1) * 100}%;--c:${c}"></i></span><span class="n">${v}</span></div>`;
+
+function curva(caja, a, { min, max, ticks, c, u, cada, bandas = '' }) {
+  const n = a.length; let u0 = a.findLastIndex(x => x != null);
+  if (u0 < 0) { caja.innerHTML = '<p class="sub">Sin lecturas este día.</p>'; return; }
+  grafica(caja, { n, min, max, ticks, en: u0, alto: 170, aria: 'Evolución durante el día', etX: i => i * cada % 360 ? '' : reloj(i * cada),
+    dibujar: (X, Y, p) => (typeof bandas === 'function' ? bandas(X, Y, p) : '') + `<path d="${traza(a, X, Y)}" fill="none" stroke="${c}" stroke-width="1.800" stroke-linejoin="round" stroke-linecap="round"/>`,
+    lectura: i => [a[i] == null ? '–' : `${a[i]} ${u}`, reloj(i * cada)] });
+}
+const FASE = { 3: ['Despierto', '#c98500'], 2: ['REM', '#9d6bea'], 1: ['Ligero', '#1f9bb8'], 0: ['Profundo', '#d55181'] };
+function hipnograma(d) {
+  const f = d.fases || []; if (!f.length) return '';
+  const fin = f[f.length - 1][1], W = Math.max(280, $('cont').clientWidth - 32), X = m => 72 + (W - 72) * m / fin, orden = [3, 2, 1, 0], ini = d.dormir ? +d.dormir.slice(11, 13) * 60 + +d.dormir.slice(14) : 0;
+  let p = ''; f.forEach(([a, b, k], j) => { const y = orden.indexOf(k) * 30 + 6; if (j) { const y0 = orden.indexOf(f[j - 1][2]) * 30 + 6; p += `<line x1="${X(a)}" x2="${X(a)}" y1="${Math.min(y, y0) + 9}" y2="${Math.max(y, y0) + 9}" stroke="rgba(255,255,255,.18)"/>`; } });
+  f.forEach(([a, b, k]) => { p += `<rect x="${X(a)}" y="${orden.indexOf(k) * 30 + 6}" width="${Math.max(X(b) - X(a), 1.5)}" height="18" rx="2.500" fill="${FASE[k][1]}"/>`; });
+  return `<section><p class="rot">Fases del sueño</p><div class="graf"><svg viewBox="0 0 ${W} 146" height="146" role="img" aria-label="Fases del sueño a lo largo de la noche">${orden.map((k, j) => `<text x="0" y="${j * 30 + 19}">${FASE[k][0]}</text>`).join('')}${p}<text x="72" y="142">${reloj(ini)}</text><text x="${W}" y="142" text-anchor="end">${reloj(ini + fin)}</text></svg></div>
+    <div class="barras" style="margin-top:1rem">${[['Despierto', d.despierto_h, 3], ['REM', d.rem_h, 2], ['Ligero', d.ligero_h, 1], ['Profundo', d.profundo_h, 0]].map(([t, h, k]) => barra(t, (h || 0) / (fin / 60), FASE[k][1], hm(h || 0))).join('')}</div></section>`;
+}
+
+/* ---------- Contenido de cada ficha ---------- */
+const FICHA = {
+  recovery: d => { const [t, ...p] = resumen(d, d.fecha === HOY), f = (k, et, v, b, bien, u) => b == null || v == null ? '' : `<div class="rango cab"><span><span class="rot">${et}</span><br><span class="sub">Tu media: ${b}</span></span><span style="text-align:right"><span class="n">${v} <small class="sub">${u}</small></span><br><span class="sub" style="color:${bien > 0 ? 'var(--teal)' : bien < 0 ? 'var(--aviso)' : 'var(--tinta2)'}">${bien > 0 ? 'A favor' : bien < 0 ? 'En contra' : 'Normal'}</span></span></div>`;
+    const cmp = (v, b, m) => v == null || b == null ? 0 : v > b * (1 + m) ? 1 : v < b * (1 - m) ? -1 : 0, h = centro(d, 'hrv'), r = centro(d, 'rhr'), q = centro(d, 'resp');
+    return { t: 'Recuperación', h: `<div class="heroe">${aroRec(d)}<div><h3>${t}</h3>${p.filter(Boolean).map(x => `<p class="sub">${x}</p>`).join('')}</div></div>
+      ${cascada(d)}<section><p class="rot">Tus señales</p><div class="carta" style="padding-block:.1rem">${f('hrv', 'HRV nocturna', num(d.hrv), h && num(h), cmp(d.hrv, h, .05), 'ms')}${f('rhr', 'Pulso en reposo', num(d.rhr), r && num(r), -cmp(d.rhr, r, .03), 'lpm')}${f('s', 'Rendimiento del sueño', num(d.sueno_rend), num(media(dias.slice(Math.max(0, sel - 30), sel).map(x => x.sueno_rend).filter(x => x != null))), d.sueno_rend >= 85 ? 1 : d.sueno_rend < 78 ? -1 : 0, '%')}${f('resp', 'Respiración', num(d.resp, 1), q && num(q, 1), d.rangos.resp && d.rangos.resp.estado === 'alto' ? -1 : 0, 'rpm')}</div></section>${secTend}<div class="leyenda"><span><i style="--c:var(--alta)"></i>67–100 alta</span><span><i style="--c:var(--media)"></i>34–66 media</span><span><i style="--c:var(--baja)"></i>0–33 baja</span></div></section>`, g: 'recovery' }; },
+  strain: d => { const z = d.zona && ZONA[d.zona], mx = Math.max(...d.zonas, 1);
+    return { t: 'Strain', h: `<div class="heroe">${aroStrain(d)}<div>${z ? `<h3>Recomendado: ${z.o}</h3><p class="sub">La zona clara del anillo marca ese margen, según tu recuperación de ${d.recovery} %.</p>` : '<p class="sub">Sin recuperación este día, no hay strain recomendado.</p>'}</div></div>
+      ${d.fecha === HOY ? simulador(d) : ''}<section><p class="rot">Pulso durante el día</p><div class="graf" data-g="pulso"></div>${d.actividades.length ? '<div class="leyenda"><span><i style="--c:rgba(0,147,231,.45)"></i>Actividad</span></div>' : ''}</section>
+      <section><p class="rot">Tiempo en cada zona</p><div class="barras">${[4, 3, 2, 1, 0].map(j => barra(`Zona ${j + 1} <span class="sub">${50 + j * 10}–${60 + j * 10} %</span>`, d.zonas[j] / mx, 'var(--strain)', hm(d.zonas[j] / 60))).join('')}</div><p class="sub" style="margin-top:.7rem">Porcentaje de tu frecuencia máxima (${num(D.fc_max)} lpm).</p></section>
+      ${d.actividades.length ? `<section><p class="rot">Actividades</p><div class="acts">${d.actividades.map(a => `<div class="act" style="--c:var(--strain)"><span class="placa n" style="--c:#0077bd">${ico(iconoAct(a.tipo || ''))}${num(a.strain, 1)}</span><span><span class="rot">${esc(a.nombre)}</span><span class="sub">${a.min} min${a.fc_media ? ` · media ${num(a.fc_media)}` : ''}${a.fc_max ? ` · máx. ${num(a.fc_max)} lpm` : ''}</span></span><span class="horas n">${a.hora || '–'}</span></div>`).join('')}</div></section>` : ''}${secTend}</section>`, g: 'strain', al: () => simularSi(d) }; },
+  sueno: d => { const s = d.sueno_desglose, mx = d.sueno_necesario_h + s.siesta;
+    return { t: 'Sueño', h: `<div class="heroe">${aroSueno(d)}<div>${d.sueno_h == null ? '<p class="sub">Sin sueño registrado.</p>' : `<h3>${hmL(d.sueno_h)} de ${hmL(d.sueno_necesario_h)}</h3><p class="sub">Dormiste de ${hora(d.dormir)} a ${hora(d.despertar)}.</p>`}</div></div>
+      ${calidad(d)}<section><p class="rot">De dónde sale lo que necesitabas</p><div class="barras">${barra('Base', s.base / mx, 'var(--teal)', hm(s.base))}${barra('Deuda de sueño', s.deuda / mx, 'var(--teal)', '+' + hm(s.deuda))}${barra('Strain de ayer', s.strain / mx, 'var(--teal)', '+' + hm(s.strain))}${s.siesta ? barra('Siestas', s.siesta / mx, 'var(--sueno)', '−' + hm(s.siesta)) : ''}</div></section>${hipnograma(d)}${secTend}<div class="leyenda"><span><i style="--c:var(--sueno)"></i>Dormidas</span><span><i class="raya" style="--c:var(--teal)"></i>Necesarias</span></div></section>`, g: 'sueno' }; },
+  salud: d => ({ t: 'Monitor de salud', h: `<div class="carta" style="padding-block:.1rem">${[['hrv', 'HRV nocturna', 'ms', 0], ['rhr', 'Pulso en reposo', 'lpm', 0], ['resp', 'Respiración', 'rpm', 1], ['spo2', 'Oxígeno en sangre', '%', 0]].map(([k, t, u, dec]) => { const r = d.rangos[k], v = d[k];
+      return `<div class="rango"><div class="cab"><span class="rot">${t}</span><span class="n">${num(v, dec)} <small class="sub">${u}</small></span></div>${r && v != null ? `<div class="p"><i></i><b style="left:${lim(25 + 50 * (v - r.lo) / (r.hi - r.lo), 3, 97)}%"></b></div><span class="sub">${{ normal: 'Dentro de tu rango', alto: '▲ Por encima de tu rango', bajo: '▼ Por debajo de tu rango' }[r.estado]} (${num(r.lo, dec)}–${num(k === 'spo2' ? Math.min(r.hi, 100) : r.hi, dec)})</span>` : `<span class="sub">${dias.some(x => x[k] != null) ? 'Sin dato esta noche.' : 'Tu reloj no lo está midiendo. Se activa en los ajustes del pulsioxímetro.'}</span>`}</div>`; }).join('')}</div><p class="sub" style="margin-top:1rem">La zona verde es tu rango normal, calculado con tus 30 días anteriores. No es una referencia médica.</p>` }),
+  estres: d => { const e = d.estres == null ? null : nivelEstres(d.estres);
+    return { t: 'Monitor de estrés', h: `<div class="heroe"><div><div class="n" style="font-size:3.5rem;line-height:1.1;color:${e ? e[1] : 'inherit'}">${num(d.estres)}</div><h3>${e ? e[0] : 'Sin datos'}</h3><p class="sub">${d.fecha === HOY ? 'Media de hoy hasta ahora' : abierto(d) ? `Media hasta las ${uh}` : 'Media del día'}, en la escala de Garmin de 0 a 100: hasta 25 reposo, 50 bajo, 75 medio.</p></div></div><section><p class="rot">Durante el día</p><div class="graf" data-g="estres"></div></section>${secTend}</section>`, g: 'estres' }; },
+  tabla: () => ({ t: 'Todos los datos', s: `${dias.length} días`, h: `<div class="tabla"><table><thead><tr>${['Día', 'Recup.', 'Strain', 'Sueño', 'Necesario', 'HRV', 'Reposo', 'Resp.', 'SpO2', 'Estrés'].map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${dias.slice().reverse().map(d => `<tr>${[dt.corta(d.fecha), num(d.recovery), num(d.strain, 1), hm(d.sueno_h), hm(d.sueno_necesario_h), num(d.hrv), num(d.rhr), num(d.resp, 1), num(d.spo2), num(d.estres)].map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` }),
+  calculo: () => ({ t: 'Cómo se calcula', s: '', h: `<div class="prosa">${['Son estimaciones propias inspiradas en lo que Whoop explica en público. Su fórmula exacta es privada, así que no darán el mismo número que una pulsera Whoop. Fíjate en la tendencia.',
+    '<b>Recuperación:</b> compara tu HRV nocturna (60 %), tu pulso en reposo (20 %) y tu sueño (20 %) con tus 30 días anteriores. Una respiración claramente alta resta puntos.',
+    `<b>Strain:</b> suma el pulso de todo el día, de medianoche a medianoche, con más peso cuanto más intenso; el esfuerzo muy suave casi no cuenta. Usa una frecuencia máxima de ${num(D.fc_max)} lpm (${esc(D.fc_max_origen)}). El trabajo con pulso bajo, como las pesas, queda subestimado.`,
+    '<b>Strain de una actividad:</b> el que tendría el día si solo hubieras hecho eso. Por eso no se suman entre sí.',
+    '<b>Sueño necesario:</b> 7,6 h de base, más el strain del día anterior y la mitad del sueño que te faltó, menos las siestas.',
+    '<b>Puntos de la recuperación:</b> cada señal se reparte lo que te aleja de un día tuyo normal. Siempre suman la nota exacta.',
+    '<b>Minutos para entrar en tu margen:</b> salen de lo que te cargó cada deporte por minuto en tus propias sesiones. Son orientativos: depende de lo fuerte que vayas.',
+    '<b>Hábitos:</b> compara tu recuperación con y sin cada hábito, con al menos 5 días de cada tipo. «Se nota» quiere decir que la diferencia es difícil de explicar por azar (intervalo del 95 %). Es una asociación, no prueba la causa, y al mirar muchos hábitos a la vez alguno puede colarse por casualidad.',
+    '<b>Carga:</b> compara la suma de esfuerzo de 7 días con tu semana media de las 4 anteriores.',
+    '<b>Estrés, pasos, VO₂ máx. y edad física:</b> son las medidas de Garmin, sin cambios.'].map(p => `<p>${p}</p>`).join('')}</div>` }),
+};
+/* ---------- Porqué: de un día normal a la nota de hoy, en puntos que suman exacto ---------- */
+const SENAL = { hrv: ['HRV', 'HRV nocturna'], rhr: ['Pulso', 'Pulso en reposo'], sueno: ['Sueño', 'Sueño'], resp: ['Respiración', 'Respiración'] };
+const pts = v => v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '0';
+const tono = v => v > 0 ? 'var(--teal)' : v < 0 ? 'var(--aviso)' : 'var(--tinta2)';
+const diver = (v, mx) => `<span class="diver" style="--c:${tono(v)}"><i style="${v < 0 ? 'right' : 'left'}:50%;width:${50 * Math.min(Math.abs(v) / mx, 1)}%"></i></span>`;
+function cascada(d) {
+  if (!d.aportes) return '';
+  const a = Object.entries(d.aportes).sort((x, y) => Math.abs(y[1]) - Math.abs(x[1])), mx = Math.max(20, ...a.map(x => Math.abs(x[1])));
+  return `<section><p class="rot">Por qué ${d.recovery} y no ${d.normal}</p><div class="carta cascada" style="padding-block:.1rem"><div><span>Un día tuyo normal</span><span></span><span class="n">${d.normal}</span></div>${
+    a.map(([k, v]) => `<div><span>${SENAL[k][1]}</span>${diver(v, mx)}<span class="n" style="color:${tono(v)}">${pts(v)}</span></div>`).join('')}<div><b>Tu recuperación</b><span></span><span class="n">${d.recovery}</span></div></div></section>`;
+}
+
+/* ---------- Plan: cuántos minutos de tus deportes te dejan dentro del margen ---------- */
+const [CA, CM] = D.curva, cargaDe = s => CA * (Math.exp(s / 21 * Math.log1p(CM / CA)) - 1), strainDe = c => Math.min(21, 21 * Math.log1p(c / CA) / Math.log1p(CM / CA));
+const DEPORTE = { hiit: 'HIIT', paddelball: 'Pádel', pickleball: 'Pickleball', virtual_ride: 'Bici', cycling: 'Bici', indoor_cycling: 'Bici', road_biking: 'Bici', walking: 'Caminar', running: 'Correr', treadmill_running: 'Correr', trail_running: 'Correr', strength_training: 'Pesas', hiking: 'Senderismo', tennis: 'Tenis', lap_swimming: 'Nadar', yoga: 'Yoga' };
+const mediana = a => { const b = [...a].sort((x, y) => x - y), n = b.length; return n % 2 ? b[n >> 1] : (b[n / 2 - 1] + b[n / 2]) / 2; };
+const RITMO = (() => { // carga por minuto que te cuesta cada deporte, con tus sesiones
+  const g = {}; dias.forEach(d => d.actividades.forEach(a => { if (a.min >= 15 && a.carga > 0) (g[DEPORTE[a.tipo] || a.nombre] ||= []).push(a); }));
+  return Object.entries(g).filter(([, v]) => v.length >= 2).map(([t, v]) => ({ t, tipo: v[0].tipo, n: v.length, r: mediana(v.map(a => a.carga / a.min)), max: Math.max(...v.map(a => a.min)) })).filter(x => x.r > .15).sort((a, b) => b.n - a.n).slice(0, 4);
+})();
+const cinco = m => Math.max(5, Math.round(m / 5) * 5);
+function planDe(d) {
+  if (!d.zona || d.carga == null || !RITMO.length) return '';
+  const [lo, hi] = ZONA[d.zona].obj, falta = cargaDe(lo) - d.carga, sobra = cargaDe(hi) - d.carga;
+  if (sobra <= 0) return `<div class="plan"><span>Tu plan</span><div><span>Ya has hecho lo recomendado. Hoy toca recuperar.</span></div></div>`;
+  const ops = RITMO.map(x => ({ ...x, a: falta > 0 ? cinco(falta / x.r) : 0, b: Math.min(cinco(sobra / x.r), 240) })).filter(x => x.a <= x.max * 1.3).slice(0, 3);
+  if (!ops.length) return '';
+  return `<div class="plan"><span>${falta > 0 ? 'Para quedar dentro, elige uno' : 'Todavía te cabe uno de estos'}</span><div>${ops.map(x => `<span>${ico(iconoAct(x.tipo), 17)}${x.t} <b class="n">${x.a && x.a < x.b ? `${x.a}–${x.b}` : `hasta ${x.b}`} min</b></span>`).join('')}</div></div>`;
+}
+function tarjetaHoy(d, vivo, t, ps) {
+  const a = d.aportes && Object.entries(d.aportes).filter(x => x[1]).sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]));
+  return `<div class="hoyc"><button class="carta resumen press" data-abrir="recovery"><div><h3>${t}</h3>${
+    a ? `<div class="puntos" aria-label="Puntos sobre un día tuyo normal (${d.normal})">${a.map(([k, v]) => `<span>${SENAL[k][0]} <b class="n" style="--c:${tono(v)}">${pts(v)}</b></span>`).join('')}</div>` : `<p>${ps[0]}</p>`}${ps[1] ? `<p>${ps[1]}</p>` : ''}</div>${vivo ? planDe(d) : ''}</button></div>`;
+}
+let sim = 0;
+const simularSi = d => { if (d.fecha === HOY && $('simr')) { $('simr').value = 0; simular(); } };
+const simulador = d => !RITMO.length || d.carga == null ? '' : `<section class="sim"><p class="rot" style="text-align:left;min-height:0">¿Y si entreno ahora?</p>${seg('dep', RITMO.map(x => x.t), Math.min(sim, RITMO.length - 1))}<output class="n" id="simn"></output><input type="range" id="simr" min="0" max="180" step="5" value="45" aria-label="Minutos de entrenamiento"><p class="sub" id="simt"></p></section>`;
+function simular(i = sim) { // el anillo de arriba sigue al dedo
+  const r = $('simr'); if (!r) return; sim = Math.min(i, RITMO.length - 1);
+  const d = dias[sel], x = RITMO[sim], m = +r.value, s = strainDe(d.carga + m * x.r), z = d.zona && ZONA[d.zona], [b, e] = D.sueno, extra = q => e * (q / 15) ** 2;
+  r.style.setProperty('--p', m / 1.8 + '%'); r.setAttribute('aria-valuetext', `${m} minutos, strain ${num(s, 1)}`);
+  $('simn').textContent = `${m} min`;
+  const mas = Math.round(extra(s) - extra(d.strain));
+  $('simt').innerHTML = `Acabarías en <b style="color:var(--tinta)">${num(s, 1)}</b>${z ? s > z.obj[1] ? ', por encima de tu margen' : s >= z.obj[0] ? ', dentro de tu margen' : ', aún por debajo de tu margen' : ''}.${mas > 0 ? ` Esta noche necesitarías ${mas} min más de sueño.` : ''}`;
+  const h = $('cont').querySelector('.heroe .aro'); h.querySelector('.cifra').textContent = num(m ? s : d.strain, 1);
+  const f = h.querySelector('.arco'); f && f.setAttribute('stroke-dasharray', `${CIR * (m ? s : d.strain) / 21} ${CIR}`);
+}
+
+/* ---------- Calidad de la noche: las cuatro partes que mira Whoop ---------- */
+function calidad(d) {
+  if (d.sueno_h == null) return '';
+  const f = (t, v, frac, s) => v == null ? '' : `<div><span>${t}<br><span class="sub">${s}</span></span><span class="p"><i style="width:${lim(frac, .02, 1) * 100}%;--c:var(--sueno)"></i></span><span class="n">${v}</span></div>`;
+  const m = k => { const b = media(dias.slice(Math.max(0, sel - 30), sel).map(MET[k] ? MET[k].v : x => x[k]).filter(x => x != null)); return b == null ? '' : `Tu media: ${k === 'horario' ? '±' : ''}${num(b)}`; };
+  return `<section><p class="rot">Cómo fue la noche</p><div class="barras">${f('Cantidad', num(d.sueno_rend) + ' %', d.sueno_rend / 100, m('sueno_rend'))}${f('Eficiencia', d.eficiencia == null ? null : num(d.eficiencia) + ' %', d.eficiencia / 100, m('eficiencia'))}${f('Horario', d.desvio_min == null ? null : `±${d.desvio_min} min`, 1 - d.desvio_min / 150, m('horario'))}${f('Estrés dormido', d.estres_sueno == null ? null : num(d.estres_sueno), 1 - d.estres_sueno / 50, m('estres_n'))}</div><p class="sub" style="margin-top:.7rem">Barra más llena, mejor noche. La nota del anillo solo mira la cantidad.</p></section>`;
+}
+
+/* ---------- Hábitos: con y sin, y cuánto de eso puede ser casualidad ---------- */
+const varz = (a, m) => a.reduce((s, x) => s + (x - m) ** 2, 0) / (a.length - 1);
+function impacto(tiene) { // `tiene(d)`: true, false o null si no se sabe
+  const si = [], no = []; dias.forEach(d => { if (d.recovery == null) return; const t = tiene(d); if (t === true) si.push(d); else if (t === false) no.push(d); });
+  const r = { si: si.length, no: no.length }; if (Math.min(r.si, r.no) < 5) return r;
+  const [a, b] = [si, no].map(g => g.map(d => d.recovery)), ma = media(a), mb = media(b), va = varz(a, ma) / a.length, vb = varz(b, mb) / b.length, se = Math.sqrt(va + vb) || 1e-9;
+  const gl = (va + vb) ** 2 / (va ** 2 / (a.length - 1) + vb ** 2 / (b.length - 1)) || 1, t = 1.96 + 2.4 / gl + 3.3 / gl ** 2; // t de Welch al 95 %
+  const hv = [si, no].map(g => media(g.map(d => d.hrv).filter(x => x != null)));
+  r.dif = ma - mb; r.lo = r.dif - t * se; r.hi = r.dif + t * se; r.claro = r.lo > 0 || r.hi < 0; r.hrv = hv[0] == null || hv[1] == null ? null : hv[0] - hv[1];
+  return r;
+}
+const AUTO = Object.entries(D.habitos).map(([k, t]) => ({ t, ...impacto(d => d.habitos[k] ?? null) }));
+const ETIQ = { alcohol: 'Alcohol', cafeina: 'Cafeína por la tarde', cena: 'Cena tarde', pantalla: 'Pantallas en la cama', viaje: 'Viaje', enfermo: 'Enfermo' };
+let diario = leer('diario', {}), propias = leer('etiquetas', []), marcas = leer('marcas', {}); // `marcas`: cuándo se anotó cada día
+const apuntar = () => guardar('diario', diario) && guardar('marcas', marcas) && guardar('etiquetas', propias);
+const paquete = () => ({ dias: Object.fromEntries([...new Set([...Object.keys(diario), ...Object.keys(marcas)])].map(f => [f, { t: marcas[f] || 1, v: diario[f] || null }])), etiquetas: propias });
+function unir(o) { // de cada día se queda lo último anotado, en el móvil o en el Mac
+  let c = false; for (const [f, { t, v }] of Object.entries(o.dias)) if (t > (marcas[f] || (diario[f] ? 1 : 0))) { marcas[f] = t; if (v) diario[f] = v; else delete diario[f]; c = true; }
+  const e = [...new Set([...propias, ...o.etiquetas])]; if (e.length > propias.length) { propias = e; c = true; }
+  if (c) apuntar(); return c;
+}
+if (D.diario) unir(D.diario);
+const etiquetas = () => [...Object.entries(ETIQ), ...propias.map(t => ['x:' + t, t])];
+const habitosDiario = () => etiquetas().map(([k, t]) => ({ t, ...impacto(d => diario[d.fecha] ? diario[d.fecha].includes(k) : null) }));
+const claros = () => [...AUTO, ...habitosDiario()].filter(h => h.claro).sort((a, b) => Math.abs(b.dif) - Math.abs(a.dif));
+function diarioHtml(i) {
+  const f = dias[i].fecha, v = dias[i - 1].fecha, q = diario[f];
+  return `<div class="carta" data-dia="${f}"><span class="cab"><span class="rot">Diario</span><span class="sub">${q ? 'Anotado' : 'Un toque y listo'}</span></span><p style="margin-top:.5rem;font-size:.95rem">¿Qué hubo ${v === AYER ? 'ayer' : `el ${dt.larga(v).replace(/,/g, '')}`}?</p>
+    <div class="pildoras">${etiquetas().map(([k, t]) => `<button data-diario="${esc(k)}" aria-pressed="${!!q && q.includes(k)}">${esc(t)}</button>`).join('')}<button class="nada" data-diario="" aria-pressed="${!!q && !q.length}">Nada de esto</button><form data-nueva><input name="t" maxlength="28" placeholder="Añadir otro…" aria-label="Añadir otro hábito" autocomplete="off"></form></div></div>`;
+}
+function anotar(f, k) {
+  const q = diario[f];
+  if (!k) { if (q && !q.length) delete diario[f]; else diario[f] = []; }
+  else { diario[f] = q && q.includes(k) ? q.filter(x => x !== k) : [...(q || []), k]; if (!diario[f].length) delete diario[f]; }
+  marcas[f] = Date.now(); apuntar(); repintar(f, k); llevarDiario();
+}
+function repintar(f, k) { // cambia solo la tarjeta tocada: la página no salta ni pierde el foco
+  const i = dias.findIndex(d => d.fecha === f), v = document.querySelector(`[data-dia="${f}"]`), t = document.createElement('div'); if (!v) return;
+  t.innerHTML = diarioHtml(i); const n = t.firstElementChild; v.replaceWith(n); const b = [...n.querySelectorAll('[data-diario]')].find(x => x.dataset.diario === k); b && b.focus({ preventScroll: true });
+}
+document.addEventListener('submit', e => { const fo = e.target.closest('[data-nueva]'); if (!fo) return; e.preventDefault();
+  const t = fo.t.value.trim(), f = fo.closest('[data-dia]').dataset.dia; if (!t) return;
+  const ya = etiquetas().find(([, n]) => n.toLowerCase() === t.toLowerCase()), k = ya ? ya[0] : 'x:' + t;
+  if (!ya) { propias.push(t); guardar('etiquetas', propias); }
+  if (!(diario[f] || []).includes(k)) anotar(f, k); else repintar(f, k); });
+const filaHab = h => { const mx = 45, x = v => 50 + 50 * lim(v / mx, -1, 1), c = h.claro ? tono(h.dif) : 'var(--tinta2)';
+  return `<div class="hab" style="--c:${c}"><div class="cab"><span>${esc(h.t)}</span><span class="n">${pts(Math.round(h.dif))}</span></div><span class="diver"><i class="duda" style="left:${x(h.lo)}%;width:${x(h.hi) - x(h.lo)}%"></i><b style="left:${x(h.dif)}%"></b></span><span class="sub">${h.si} días con y ${h.no} sin${h.hrv == null || Math.abs(h.hrv) < 1 ? '' : ` · HRV ${pts(Math.round(h.hrv))} ms`}</span></div>`; };
+
+/* ---------- Semana y mes ---------- */
+let rev = 0; const REV = [['Semana', 7], ['Mes', 30]];
+function periodo(i, n) {
+  const fin = abierto(dias[i]) ? i - 1 : i, tr = (a, b) => dias.slice(Math.max(0, a), Math.max(0, b)), v = tr(i - n + 1, i + 1), p = tr(i - 2 * n + 1, i - n + 1); // la carga usa solo días completos
+  const val = (l, q) => { const x = l.map(q).filter(y => y != null); return x.length >= Math.min(4, n) ? media(x) : null; }, cg = l => val(l, d => d.carga);
+  const c = cg(tr(fin - 6, fin + 1)), h = fin - 34 >= -7 ? cg(tr(fin - 34, fin - 6)) : null;
+  return { v, p: p.length >= n * .8 ? p : [], val, razon: c != null && h ? c / h : null, ini: v[0], fin: v[v.length - 1] };
+}
+const textoCarga = r => r == null ? 'Aún no hay 4 semanas previas para comparar tu carga.' : r > 1.3 ? `Carga un ${num((r - 1) * 100)} % por encima de lo habitual: buena semana para aflojar.` : r < .7 ? `Carga un ${num((1 - r) * 100)} % por debajo de lo habitual: tienes sitio para más.` : 'Tu carga está en la línea de tus últimas 4 semanas.';
+function lejos(i) {
+  const s = periodo(i, 7), r = s.val(s.v, d => d.recovery), a = s.val(s.p, d => d.recovery), c = claros(), f = D.forma, dif = r != null && a != null ? Math.round(r) - Math.round(a) : null;
+  return `<div class="lejos"><h2>Más allá de hoy</h2>
+    <button class="carta press" data-abrir="semana"><span class="cab"><span class="rot">Tu semana</span>${ico(I.der, 16)}</span><span class="siete" aria-hidden="true">${s.v.map(d => `<span><span><i style="height:${d.recovery ?? 0}%;--c:${d.zona ? ZONA[d.zona].c : 'none'}"></i></span>${dt.pildora(d.fecha)[0].toUpperCase()}</span>`).join('')}</span>
+      <p>${r == null ? 'Faltan noches para resumir la semana.' : `Recuperación media del ${num(r)} %${dif == null ? '' : dif ? `, ${Math.abs(dif)} puntos ${dif > 0 ? 'más' : 'menos'} que la anterior` : ', igual que la anterior'}.`} ${textoCarga(s.razon)}</p></button>
+    <button class="carta press" data-abrir="habitos"><span class="cab"><span class="rot">Qué te funciona</span>${ico(I.der, 16)}</span>${c.length ? c.slice(0, 3).map(h => `<span class="efecto" style="--c:${tono(h.dif)}"><b class="n">${pts(Math.round(h.dif))}</b><span>${esc(h.t)}</span></span>`).join('') + '<p class="sub">Puntos de recuperación, comparando tus días con y sin.</p>' : '<p>Todavía no hay ningún hábito que se distinga de la casualidad. Usa el diario unos días y mira aquí.</p>'}</button>
+    ${f.edad_fisica || f.vo2 ? `<button class="carta press" data-abrir="forma"><span class="cab"><span class="rot">Forma física</span>${ico(I.der, 16)}</span><span class="trio" style="grid-template-columns:repeat(${f.edad_fisica && f.vo2 ? 2 : 1},1fr)">${f.edad_fisica ? `<span><b class="n">${num(f.edad_fisica)}</b><br><span class="sub">Edad física</span></span>` : ''}${f.vo2 ? `<span><b class="n">${num(f.vo2)}</b><br><span class="sub">VO₂ máx.</span></span>` : ''}</span>${f.edad_fisica && f.edad ? `<p>${Math.abs(f.edad - f.edad_fisica) < 1 ? 'La misma que tu edad real.' : `${num(Math.abs(f.edad - f.edad_fisica))} años ${f.edad > f.edad_fisica ? 'menos' : 'más'} que tu edad real, según Garmin.`}</p>` : ''}</button>` : ''}</div>`;
+}
+
+/* ---------- Mi panel a tu gusto ---------- */
+const FUERA = ['kcal', 'eficiencia', 'horario', 'estres_n']; // apagadas de entrada
+let gusto = leer('panel', { orden: [], fuera: FUERA });
+const ordenadas = () => [...gusto.orden.filter(k => MET[k]), ...Object.keys(MET).filter(k => !gusto.orden.includes(k))];
+const visibles = () => ordenadas().filter(k => !gusto.fuera.includes(k) && dias.some(d => MET[k].v(d) != null));
+function editor(c) {
+  const caja = c.querySelector('.orden'); let filas = [...caja.children]; const paso = () => filas[0].offsetHeight + parseFloat(getComputedStyle(filas[0]).marginBottom);
+  const guarda = () => { gusto.orden = filas.map(f => f.dataset.k); guardar('panel', gusto); rehacer(); };
+  filas.forEach(f => { f.mu = muelle(0, y => { f.style.transform = y ? `translate3d(0,${y.toFixed(2)}px,0)` : ''; }); });
+  const mover = (f, a) => { // cambia el orden y cada fila viaja desde donde se ve ahora
+    const de = filas.indexOf(f), alto = paso(); a = lim(a, 0, filas.length - 1); if (a === de) return;
+    const antes = filas.map(x => [x, filas.indexOf(x) * alto + x.mu.x]); filas.splice(de, 1); filas.splice(a, 0, f);
+    antes.forEach(([x, y]) => { const n = y - filas.indexOf(x) * alto; if (x === f && g) { g.y0 += (de - a) * alto; } x.mu.fijar(n); if (!(x === f && g)) x.mu.ir(0, { resp: .3 }); });
+    filas.forEach((x, j) => { x.style.order = j; }); };
+  const asentar = () => { const q = document.activeElement; filas.forEach(x => caja.append(x)); if (caja.contains(q)) q.focus({ preventScroll: true }); }; // el orden real, para el tabulador
+  let g = null;
+  caja.style.display = 'grid'; filas.forEach((x, j) => { x.style.order = j; });
+  caja.addEventListener('pointerdown', e => { const p = e.target.closest('.pinza'); if (!p || g) return; const f = p.parentElement; p.setPointerCapture(e.pointerId); f.classList.add('coge'); g = { f, y: e.clientY, y0: f.mu.parar(), r: rastro() }; g.r.pon(e.clientY, e.timeStamp); });
+  caja.addEventListener('pointermove', e => { if (!g) return; g.r.pon(e.clientY, e.timeStamp); const alto = paso(), i = filas.indexOf(g.f); let y = g.y0 + e.clientY - g.y; const s = Math.round(y / alto); if (s && filas[i + s]) { mover(g.f, i + s); y = g.y0 + e.clientY - g.y; } const j = filas.indexOf(g.f), lo = -j * alto, hi = (filas.length - 1 - j) * alto; g.f.mu.fijar(y < lo ? lo + goma(y - lo, alto * 2) : y > hi ? hi + goma(y - hi, alto * 2) : y); });
+  const suelta = e => { if (!g) return; const { f, r } = g; g = null; f.mu.ir(0, { vel: r.vel(e.timeStamp), amort: .85, resp: .32, fin: () => f.classList.remove('coge') }); asentar(); guarda(); };
+  caja.addEventListener('pointerup', suelta); caja.addEventListener('pointercancel', suelta);
+  caja.addEventListener('keydown', e => { const p = e.target.closest('.pinza'), q = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (!p || !q) return; e.preventDefault(); const f = p.parentElement; mover(f, filas.indexOf(f) + q); asentar(); p.focus(); guarda(); $('voz').textContent = `${MET[f.dataset.k].t}, posición ${filas.indexOf(f) + 1} de ${filas.length}`; });
+  caja.addEventListener('click', e => { const b = e.target.closest('.inter'); if (!b) return; const k = b.closest('[data-k]').dataset.k, on = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', on); gusto.fuera = on ? gusto.fuera.filter(x => x !== k) : [...gusto.fuera, k]; guarda(); });
+}
+
+/* ---------- Calendario y buscador ---------- */
+const plano = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const INDICE = [['recovery', 'Recuperación', 'puntos nota'], ['strain', 'Strain', 'esfuerzo zonas pulso simulador entrenar'], ['sueno', 'Sueño', 'dormir fases rem profundo deuda'], ['salud', 'Monitor de salud', 'rangos oxigeno spo2'], ['estres', 'Monitor de estrés', ''], ['semana', 'Tu semana y tu mes', 'resumen carga'], ['habitos', 'Qué te funciona', 'habitos diario alcohol cafeina'], ['forma', 'Forma física', 'edad fisica vo2'], ['editar', 'Editar mi panel', 'ordenar ocultar personalizar ajustes'], ['tabla', 'Todos los datos en tabla', ''], ['calculo', 'Cómo se calcula', 'formula ayuda'], ...Object.entries(MET).filter(([k]) => k !== 'estres').map(([k, m]) => ['met:' + k, m.t, ''])];
+function buscar(t) {
+  const q = plano(t).trim().split(/\s+/), tiene = s => q.every(p => plano(s).split(/[\s/]+/).some(w => w.startsWith(p)));
+  const r = INDICE.filter(([, n, x]) => tiene(n + ' ' + x)).map(([k, n]) => `<button data-abrir="${k}">${ico(I.linea, 18)}<span>${n}</span></button>`);
+  for (let i = dias.length - 1; i >= 0 && r.length < 14; i--) { const d = dias[i], [, m, n] = d.fecha.split('-').map(Number), ac = d.actividades.filter(a => tiene(`${a.nombre} ${DEPORTE[a.tipo] || ''}`));
+    if (ac.length || tiene(`${dt.larga(d.fecha)} ${dt.corta(d.fecha)}`) || plano(t).trim() === `${n}/${m}` || (d.fecha === HOY && tiene('hoy')) || (d.fecha === AYER && tiene('ayer'))) r.push(`<button data-dia-ir="${i}">${ico(ac.length ? iconoAct(ac[0].tipo || '') : I.cal, 18)}<span>${ac.length ? esc(ac[0].nombre) : dt.larga(d.fecha)}</span><span class="sub">${ac.length ? dt.pildora(d.fecha) : d.recovery == null ? '' : d.recovery + ' %'}</span></button>`); }
+  return r.length ? r.join('') : '<p class="sub" style="padding:.6rem">Nada con ese nombre. Prueba con una métrica, un deporte o un día, como «13 dic».</p>';
+}
+function calendario() {
+  const meses = {}; dias.forEach((d, i) => { (meses[d.fecha.slice(0, 7)] ||= []).push(i); });
+  return Object.entries(meses).reverse().map(([m, is]) => { const [a, b] = m.split('-').map(Number), n = new Date(a, b, 0).getDate(), hueco = (new Date(a, b - 1, 1).getDay() + 6) % 7, por = Object.fromEntries(is.map(i => [+dias[i].fecha.slice(8), i]));
+    return `<section><p class="rot">${new Intl.DateTimeFormat('es', { month: 'long', year: 'numeric' }).format(new Date(a, b - 1, 1))}</p><div class="mes">${['L', 'M', 'X', 'J', 'V', 'S', 'D'].map(x => `<span class="d">${x}</span>`).join('')}${hueco ? `<span style="grid-column:span ${hueco}"></span>` : ''}${Array.from({ length: n }, (_, j) => { const i = por[j + 1], d = dias[i]; if (!d) return `<span>${j + 1}</span>`;
+      return `<button data-dia-ir="${i}" ${i === sel ? 'aria-current="date"' : ''} aria-label="${dt.larga(d.fecha)}${d.recovery == null ? '' : `, recuperación ${d.recovery} %`}"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17.500" fill="none" stroke="var(--pista)" stroke-width="3"/>${d.recovery == null ? '' : `<circle cx="20" cy="20" r="17.500" fill="none" stroke="${ZONA[d.zona].c}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${1.0996 * d.recovery} 200" transform="rotate(-90 20 20)"/>`}</svg><span class="n">${j + 1}</span></button>`; }).join('')}</div></section>`; }).join('');
+}
+
+Object.assign(FICHA, {
+  ir: () => ({ t: 'Ir a', s: 'Los anillos son tu recuperación', h: `<label class="busca">${ico(I.lupa, 18)}<input id="q" type="search" placeholder="HRV, pádel, 13 dic…" aria-label="Buscar una métrica, un deporte o un día" autocomplete="off" spellcheck="false"></label><div class="res" id="res" hidden></div><div id="cal">${calendario()}</div>`,
+    al: c => { const q = c.querySelector('#q'), r = c.querySelector('#res'), k = c.querySelector('#cal'); q.oninput = () => { const v = q.value.trim(); r.hidden = !v; k.hidden = !!v; if (v) r.innerHTML = buscar(v); };
+      c.onkeydown = e => { if (!r.isConnected || r.hidden) return; const b = [...r.querySelectorAll('button')], i = b.indexOf(document.activeElement); if (e.key === 'Enter' && e.target === q && b[0]) { e.preventDefault(); b[0].click(); } const s = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (s && b.length) { e.preventDefault(); (i + s < 0 ? q : b[Math.min(i + s, b.length - 1)]).focus(); } }; } }),
+  editar: () => ({ t: 'Editar mi panel', s: 'Arrastra para ordenar', h: `<div class="orden">${ordenadas().filter(k => !/^(peso|grasa|agua|comida)$/.test(k) || dias.some(d => MET[k].v(d) != null)).map(k => `<div data-k="${k}"><button class="pinza" aria-label="Mover ${MET[k].t}. Usa las flechas arriba y abajo">${ico(I.pinza, 20)}</button><span>${MET[k].t}</span><button class="inter" role="switch" aria-checked="${!gusto.fuera.includes(k)}" aria-label="Mostrar ${MET[k].t}"></button></div>`).join('')}</div>`, al: editor }),
+  semana: () => { const n = REV[rev][1], s = periodo(sel, n), c = (t, q, f, mejor) => { const a = s.val(s.v, q), b = s.val(s.p, q), d = a != null && b != null ? a - b : null, pl = d == null || Math.abs(d) < Math.abs(b) * .03; return `<span><span class="rot">${t}</span><br><b class="n">${a == null ? '–' : f(a)}</b><br><span class="sub" ${pl ? '' : `style="color:${tono(d * mejor)}"`}>${d == null ? 'Sin periodo previo' : pl ? 'Como antes' : `${d > 0 ? '▲' : '▼'} antes ${f(b)}`}</span></span>`; };
+    const con = s.v.filter(d => d.recovery != null).sort((a, b) => b.recovery - a.recovery), dia = (d, t) => d ? `<button class="act press" style="--c:${ZONA[d.zona].c}" data-dia-ir="${dias.indexOf(d)}"><span class="placa n" style="--c:rgba(255,255,255,.12)">${d.recovery} %</span><span><span class="rot">${t}</span><span class="sub">${dt.larga(d.fecha)}</span></span><span class="horas n">${hm(d.sueno_h)}<br>HRV ${num(d.hrv)}</span></button>` : '';
+    const q = k => s.v.filter(d => d.zona === k).length;
+    return { t: 'Tu resumen', s: `${dt.corta(s.ini.fecha)} – ${dt.corta(s.fin.fecha)}`, h: `${seg('rev', REV.map(p => p[0]), rev)}<section class="trio">${c('Recuperación', d => d.recovery, x => num(x) + ' %', 1)}${c('Strain', d => abierto(d) ? null : d.strain, x => num(x, 1), 0)}${c('Sueño', d => d.sueno_h, hm, 1)}</section>
+      <section><p class="rot">Tus días</p><div class="barras">${[['verde', 'Alta'], ['amarillo', 'Media'], ['rojo', 'Baja']].map(([k, t]) => barra(t, q(k) / Math.max(con.length, 1), ZONA[k].c, `${q(k)} ${q(k) === 1 ? 'día' : 'días'}`)).join('')}</div></section>
+      <section><p class="rot">Carga de 7 días</p><p style="font-size:.95rem">${textoCarga(s.razon)}</p></section>
+      ${con.length > 1 ? `<section><p class="rot">Para comparar</p><div class="acts">${dia(con[0], 'Tu mejor día')}${dia(con[con.length - 1], 'Tu peor día')}</div></section>` : ''}` }; },
+  habitos: () => { const au = AUTO.filter(h => h.dif != null), di = habitosDiario(), dd = di.filter(h => h.dif != null), o = (a, b) => Math.abs(b.dif) - Math.abs(a.dif), t = [...au, ...dd], cl = t.filter(h => h.claro).sort(o), no = t.filter(h => !h.claro).sort(o), falta = di.filter(h => h.dif == null && h.si), nd = Object.keys(diario).length;
+    const bl = (tt, l) => l.length ? `<section><p class="rot">${tt}</p><div class="carta" style="padding-block:.1rem">${l.map(filaHab).join('')}</div></section>` : '';
+    return { t: 'Qué te funciona', s: 'Puntos de recuperación, con y sin', h: `${bl('Se nota', cl)}${bl('Aún puede ser casualidad', no)}<p class="sub" style="margin-top:.8rem">El punto es la diferencia media; la franja, el margen de error. Si cruza el centro, no está claro. Que vayan juntos no prueba que uno cause el otro, y el sueño ya cuenta un 20 % en la nota: por eso se muestra también la HRV.</p>
+      <section><p class="rot">Tu diario</p><p style="font-size:.95rem">${nd ? `${nd} ${nd === 1 ? 'día anotado' : 'días anotados'}. ` : 'Todavía vacío. '}Cada hábito aparece arriba con 5 días que lo tengan y 5 que no.</p>${falta.length ? `<div class="barras" style="margin-top:.8rem">${falta.map(h => barra(esc(h.t), (Math.min(h.si, 5) + Math.min(h.no, 5)) / 10, 'var(--teal)', `${h.si} / ${h.no}`)).join('')}</div>` : ''}<p class="sub" style="margin-top:.8rem">${RED ? NUBE ? 'Se guarda en tu repositorio privado.' : 'Se guarda en tu Mac.' : 'Lo que anotes aquí se queda en este navegador: haz una copia si te importa conservarlo. Lo del móvil llega al actualizar.'}</p><div class="pildoras" ${RED ? 'hidden style="display:none"' : ''}><button id="copia">Guardar copia</button><button id="trae">Restaurar copia</button><input id="arch" type="file" accept="application/json,.json" hidden></div><p class="sub" id="aviso" role="status" style="margin-top:.5rem"></p></section>`, al: copias }; },
+  conexiones: () => { const f = s => new Intl.DateTimeFormat('es', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(s)), e = NUBE.estado() || {};
+    const fila = (t, ok, x) => `<div class="rango cab" style="align-items:flex-start"><span><span class="rot">${t}</span><br><span class="sub">${x}</span></span><span class="rot" style="color:${ok ? 'var(--teal)' : 'var(--aviso)'}">${ok ? 'Conectado' : 'Pendiente'}</span></div>`;
+    return { t: 'Conexiones', s: 'De dónde salen tus datos', h: `<section><div class="carta" style="padding-block:.1rem">${fila('Garmin', !e.error, e.error ? esc(e.error) : e.marca ? `Última vez: ${f(e.marca)}` : 'Reloj, sueño y entrenos')}${fila('Salud', !!D.salud, D.salud ? `Último envío: ${f(D.salud)}` : 'Peso, grasa, agua y comida, desde un atajo del iPhone')}</div></section>
+      ${/entrar de nuevo/.test(e.error) ? `<section><p class="rot">Renovar Garmin</p><p style="font-size:.95rem">Garmin ha cerrado la sesión. Hace falta el Mac una vez: abre <b>nube.sh</b> y sigue los pasos.</p></section>` : ''}
+      <section><p class="rot">Conectar Salud</p><ol class="pasos">${NUBE.pasosSalud.map(p => `<li>${p}</li>`).join('')}</ol></section>
+      <section><p class="rot">Este teléfono</p><p style="font-size:.95rem">Tu llave y una copia de tus datos están guardadas aquí para que la app abra al instante, también sin conexión.</p><div class="pildoras"><button id="salir">Cerrar sesión en este teléfono</button></div></section>`,
+      al: q => { q.querySelector('#salir').onclick = e => { const b = e.currentTarget; if (b.dataset.ok) return NUBE.salir(); b.dataset.ok = 1; b.textContent = 'Toca otra vez para confirmar'; }; } }; },
+  forma: () => { const f = D.forma, r = (t, v, s) => v == null ? '' : `<div class="rango cab"><span><span class="rot">${t}</span><br><span class="sub">${s}</span></span><span class="n">${v}</span></div>`;
+    return { t: 'Forma física', s: 'Calculada por Garmin', h: `<div class="heroe"><div>${f.edad_fisica ? `<div class="n" style="font-size:3.5rem;line-height:1.1">${num(f.edad_fisica)} <small class="sub">años</small></div><h3>Edad física</h3><p class="sub">Tienes ${num(f.edad)}. Compara tu pulso en reposo, tu actividad intensa y tu complexión con lo habitual en cada edad.</p>` : ''}</div></div>
+      <section><div class="carta" style="padding-block:.1rem">${r('VO₂ máx.', f.vo2 && num(f.vo2), f.vo2 ? `${f.vo2_bici ? 'En bici' : 'A pie'}, ${dt.larga(f.vo2_fecha)}` : '')}${r('Días intensos por semana', f.dias_intensos && num(f.dias_intensos, 1), f.dias_meta ? `Garmin propone ${num(f.dias_meta)}` : '')}${r('Pulso en reposo', f.rhr && num(f.rhr), 'Latidos por minuto')}</div></section>
+      ${f.peso_fecha ? `<p class="sub" style="margin-top:1rem">Usa el peso que diste a Garmin el ${dt.larga(f.peso_fecha)} de ${f.peso_fecha.slice(0, 4)}. Si ha cambiado, actualízalo en Garmin Connect para que sea fiable.</p>` : ''}` }; },
+});
+function copias(c) {
+  const av = t => { c.querySelector('#aviso').textContent = t; };
+  c.querySelector('#copia').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ diario, etiquetas: propias }, null, 1)], { type: 'application/json' })); a.download = `diario-${HOY}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); av('Copia guardada en tus descargas.'); };
+  c.querySelector('#trae').onclick = () => c.querySelector('#arch').click();
+  c.querySelector('#arch').onchange = async e => { try { const j = JSON.parse(await e.target.files[0].text()), ok = Object.entries(j.diario || {}).filter(([f, v]) => /^\d{4}-\d\d-\d\d$/.test(f) && Array.isArray(v) && v.every(x => typeof x === 'string'));
+    if (!ok.length) throw 0; diario = { ...diario, ...Object.fromEntries(ok) }; propias = [...new Set([...propias, ...(j.etiquetas || []).filter(x => typeof x === 'string').map(x => x.slice(0, 28))])]; ok.forEach(([f]) => { marcas[f] = Date.now(); }); apuntar(); rehacer(); rellenar('habitos'); $('aviso').textContent = `${ok.length} días restaurados.`; } catch { av('Ese archivo no es una copia del diario.'); } };
+}
+function pintarNoche() { const v = $('noche'); if (!v) return; const t = document.createElement('div'); t.innerHTML = noche(dias[dias.length - 1]); const n = t.firstElementChild; ['.noche', 'p'].forEach(q => v.querySelector(q).replaceWith(n.querySelector(q))); }
+document.addEventListener('input', e => { if (e.target.id === 'simr') simular(); });
+function rellenar(tipo) {
+  const d = dias[sel], met = tipo.startsWith('met:') && tipo.slice(4), m = MET[met];
+  const f = m ? { t: m.t, g: met, h: `<div class="heroe"><div><div class="n" style="font-size:3.5rem;line-height:1.1">${fmt(m, m.v(d))} <small class="sub">${m.u}</small></div><p class="sub">${m.q}</p></div></div>${secTend}${d.rangos[met] ? '<div class="leyenda"><span><i style="--c:rgba(255,255,255,.2)"></i>Tu rango normal</span></div>' : ''}</section>` } : FICHA[tipo](d);
+  $('htit').textContent = f.t; $('hsub').textContent = f.s ?? dt.larga(d.fecha);
+  const c = $('cont'); c.innerHTML = f.h; f.al && f.al(c);
+  c.querySelectorAll('[data-seg=per]').forEach(s => marcar(s, per));
+  c.querySelectorAll('.graf[data-g]').forEach(e => {
+    if (e.dataset.g === 'tend') tendencia(e, f.g, sel);
+    else if (e.dataset.g === 'estres') curva(e, d.estres_v, { min: 0, max: 100, ticks: [0, 25, 50, 75, 100], c: 'var(--teal)', u: '', cada: 30 });
+    else { const q = d.pulso.filter(x => x != null), [min, max, ticks] = escala(Math.min(...q, 60), Math.max(...q, 100));
+      curva(e, d.pulso, { min, max, ticks, c: 'var(--azul)', u: 'lpm', cada: 10, bandas: (X, Y, p) => d.actividades.filter(a => a.hora).map(a => { const [h, mi] = a.hora.split(':').map(Number), x = X((h * 60 + mi) / 10 - .5); return `<rect x="${x}" y="${Y(max)}" width="${a.min / 10 * p}" height="${Y(min) - Y(max)}" fill="rgba(0,147,231,.28)" rx="3"/>`; }).join('') }); }
+  });
+}
+const marcar = (s, i) => { s.style.setProperty('--en', i); s.querySelectorAll('button').forEach((b, j) => b.setAttribute('aria-pressed', j === i)); };
+
+/* ---------- Ficha: sube desde abajo, se arrastra 1:1 y vuelve por donde vino ---------- */
+const hoja = $('hoja'), velo = $('velo'), app = $('app'); let abierta = null, foco = null, H = 1;
+const alt = muelle(1e4, y => {
+  const t = lim(1 - y / H, 0, 1);
+  if (calma.matches) { hoja.style.transform = ''; hoja.style.opacity = t; velo.style.opacity = .6 * t; return; }
+  hoja.style.transform = `translate3d(0,${y.toFixed(2)}px,0)`; velo.style.opacity = .6 * t;
+  app.style.transform = t ? `scale(${1 - .035 * t})` : '';
+});
+function abrir(tipo, boton) {
+  const nueva = hoja.style.visibility !== 'visible';
+  abierta = tipo; foco = boton || foco; H = hoja.offsetHeight;
+  hoja.style.visibility = velo.style.visibility = 'visible'; hoja.style.pointerEvents = velo.style.pointerEvents = '';
+  rellenar(tipo); $('cont').scrollTop = 0;
+  app.style.transformOrigin = `50% ${scrollY}px`; app.inert = true; document.documentElement.style.overflow = 'hidden';
+  if (nueva) alt.fijar(H);
+  if (!hoja.contains(document.activeElement)) hoja.focus({ preventScroll: true });
+  if (!$('toast').dataset.accion) $('toast').classList.remove('ve');
+  if (!vigia && window.CloseWatcher) { vigia = new CloseWatcher(); vigia.onclose = () => { vigia = null; cerrar(); }; } // «atrás» en Android
+  alt.ir(0, { resp: .36 });
+}
+let vigia = null;
+function cerrar(o = {}) {
+  if (!abierta) return;
+  if (vigia) { vigia.destroy(); vigia = null; }
+  abierta = null; app.inert = false; document.documentElement.style.overflow = ''; hoja.style.pointerEvents = velo.style.pointerEvents = 'none'; // el fondo responde ya, sin esperar a que baje
+  alBajar(); const vuelve = foco && (foco.isConnected ? foco : foco.dataset.abrir && document.querySelector(`.pagina:not(.vecina) [data-abrir="${foco.dataset.abrir}"]`));
+  vuelve && vuelve.focus({ preventScroll: true });
+  alt.ir(H + 40, { resp: .32, ...o, fin: () => { hoja.style.visibility = velo.style.visibility = 'hidden'; app.style.transform = ''; $('cont').textContent = ''; } });
+}
+let a = null; const asa = $('asa');
+asa.addEventListener('pointerdown', e => { if (e.target.closest('button') || !abierta) return; asa.setPointerCapture(e.pointerId); a = { y: e.clientY, y0: alt.parar(), r: rastro() }; a.r.pon(e.clientY, e.timeStamp); });
+asa.addEventListener('pointermove', e => { if (!a) return; a.r.pon(e.clientY, e.timeStamp); const y = a.y0 + e.clientY - a.y; alt.fijar(y < 0 ? goma(y, H) : y); });
+const dejar = e => { if (!a) return; const v = /cancel/.test(e.type) ? 0 : a.r.vel(e.timeStamp); a = null; if (alt.x + proyectar(v) > H * (v > 250 ? .3 : .45)) cerrar({ vel: v }); else alt.ir(0, { vel: v, amort: Math.abs(v) > 200 ? .8 : 1, resp: .3 }); };
+asa.addEventListener('pointerup', dejar); asa.addEventListener('pointercancel', dejar);
+// Con el contenido arriba del todo, tirar hacia abajo desde cualquier punto también mueve la ficha. Va con eventos táctiles: solo ellos pueden frenar el rebote del iPhone.
+let t0 = null; const cont = $('cont');
+cont.addEventListener('touchstart', e => { t0 = !a && abierta && e.touches.length === 1 && cont.scrollTop <= 0 && !e.target.closest('input,.pinza') ? e.touches[0] : null; }, { passive: true });
+cont.addEventListener('touchmove', e => {
+  if (!t0) return; const p = e.touches[0], dx = p.clientX - t0.clientX, dy = p.clientY - t0.clientY;
+  if (!a) { if (!dx && !dy) return; if (dy <= 0 || Math.abs(dx) > dy || !e.cancelable) { t0 = null; return; } a = { y: p.clientY, y0: alt.parar(), r: rastro() }; }
+  e.preventDefault(); a.r.pon(p.clientY, e.timeStamp); const y = a.y0 + p.clientY - a.y; alt.fijar(y < 0 ? goma(y, H) : y);
+}, { passive: false });
+const sueltaCont = e => { if (t0) { t0 = null; dejar(e); } };
+cont.addEventListener('touchend', sueltaCont); cont.addEventListener('touchcancel', sueltaCont);
+velo.onclick = () => cerrar(); $('cerrar').onclick = () => cerrar();
+
+document.addEventListener('click', e => {
+  const s = e.target.closest('[data-seg] button');
+  if (s) { const c = s.closest('[data-seg]'), i = +s.dataset.i; marcar(c, i);
+    if (c.dataset.seg === 'per') { per = i; tendencia($('cont').querySelector('[data-g=tend]'), abierta.startsWith('met:') ? abierta.slice(4) : abierta, sel); }
+    else if (c.dataset.seg === 'rev') { rev = i; rellenar('semana'); $('cont').querySelector(`[data-seg=rev] [data-i="${i}"]`).focus({ preventScroll: true }); }
+    else if (c.dataset.seg === 'dep') simular(i);
+    else { plan = i; guardar('plan', i); pintarNoche(); }
+    return; }
+  const w = e.target.closest('[data-desp]');
+  if (w) { const u = dias[dias.length - 1]; arriba = ((arriba ?? u.despertar_manana.min) + +w.dataset.desp + 1440) % 1440; pintarNoche(); document.querySelector(`#noche [data-desp="${w.dataset.desp}"]`).focus({ preventScroll: true }); return; }
+  const n = e.target.closest('[data-diario]'); if (n) { anotar(n.closest('[data-dia]').dataset.dia, n.dataset.diario); return; }
+  const j = e.target.closest('[data-dia-ir]'); if (j) { foco = $('fecha'); cerrar(); saltarA(+j.dataset.diaIr); return; }
+  const b = e.target.closest('[data-abrir]'); if (b) abrir(b.dataset.abrir, b);
+});
+addEventListener('keydown', e => { const escribe = /^(INPUT|TEXTAREA)$/.test(e.target.tagName);
+  if ((e.key === 'k' && (e.metaKey || e.ctrlKey)) || (e.key === '/' && !escribe)) { e.preventDefault(); abrir('ir', $('fecha')); $('q').focus(); return; }
+  if (escribe && e.key !== 'Escape') return;
+  if (e.key === 'Escape') cerrar(); else if (!abierta && !e.metaKey && !e.altKey && !e.ctrlKey) { if (e.key === 'ArrowLeft') irA(destino - 1); if (e.key === 'ArrowRight') irA(destino + 1); } });
+const alBajar = () => { if (abierta) return; app.firstElementChild.classList.toggle('sobre', scrollY > 6); $('mini').classList.toggle('ve', scrollY > ancho * .1 + 105); };
+addEventListener('scroll', alBajar, { passive: true });
+$('mini').onclick = () => { $('fecha').focus({ preventScroll: true }); scrollTo({ top: 0, behavior: calma.matches ? 'auto' : 'smooth' }); };
+let tam; addEventListener('resize', () => { cancelAnimationFrame(tam); tam = requestAnimationFrame(() => { letra(); ancho = cinta.clientWidth; colocar(pos.x); if (abierta) { H = hoja.offsetHeight; rellenar(abierta); } }); });
+
+/* ---------- Arranque ---------- */
+$('antes').innerHTML = ico(I.izq, 18, 2.6); $('despues').innerHTML = ico(I.der, 18, 2.6); $('cerrar').innerHTML = ico(I.x, 16, 2.6);
+document.querySelectorAll('.pie .fila').forEach(b => b.insertAdjacentHTML('beforeend', ico(I.der, 14)));
+let racha = 0; for (let i = dias.length - 1; i >= 0 && dias[i].strain != null; i--) racha++;
+$('racha').innerHTML = `<span style="color:#ff7a2f">${ico(I.fuego, 19, 1.5)}</span><span class="n">${racha}${racha === dias.length ? '+' : ''}</span>`; $('racha').title = 'Días seguidos con datos';
+const cuando = `<span class="n">${uf === HOY ? uh : dt.corta(uf)}</span>`;
+$('sinc').innerHTML = RED ? `<button class="press" id="ya" aria-label="Actualizar. Última vez: ${dt.larga(uf)}, ${uh}">${cuando}${ico(I.refresca, 19, 2)}</button>` : cuando + ico(I.reloj, 20, 1.8); $('sinc').title = `Actualizado ${D.actualizado}`;
+ancho = cinta.clientWidth; rotular(); colocar(sel); vecinos();
+
+/* ---------- Conexión con el Mac, solo desde el móvil ---------- */
+let quita = 0;
+function aviso(t, alTocar) { const c = $('toast'); c.textContent = t; c.classList.add('ve'); c.dataset.accion = alTocar ? 1 : ''; c.onclick = () => { c.classList.remove('ve'); alTocar && alTocar(); }; clearTimeout(quita); quita = setTimeout(() => c.classList.remove('ve'), alTocar ? 12000 : 4500); }
+async function pedir(ruta, cuerpo) {
+  if (NUBE) return NUBE.pedir(ruta, cuerpo);
+  const r = await fetch(ruta, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' }, body: JSON.stringify(cuerpo) });
+  if (r.status === 401) location.replace('/entrar'); if (!r.ok) throw new Error(r.status); return r.json();
+}
+function recargar() { // trae los datos nuevos y te deja en el mismo día, a la misma altura y con la misma ficha
+  const h = /^(ir|editar)$/.test(abierta) ? null : abierta;
+  try { sessionStorage.setItem(PRE + 'sitio', JSON.stringify({ hoy: HOY, f: dias[sel].fecha, y: scrollY, h, hy: h ? $('cont').scrollTop : 0, v: notas(dias[sel]) })); } catch {}
+  location.replace(location.pathname);
+}
+let ocupado = false, callado = true;
+async function actualizar(auto) { // `auto`: al abrir; el Mac decide si los datos ya son recientes
+  if (!RED) return; callado = auto && (callado || !ocupado); if (ocupado) return; ocupado = true; $('ya').classList.add('gira');
+  try { const r = await pedir('/actualizar', { auto });
+    if (r.error) aviso(r.error);
+    else if (!(r.cambio ?? r.actualizado !== D.actualizado)) callado || aviso('Ya estás al día.');
+    else if (callado && (abierta || scrollY > 60 || pos.vivo || g)) aviso('Hay datos nuevos. Toca para verlos.', recargar); // no te cambia nada mientras lees
+    else return recargar();
+    conexion(true);
+  } catch { conexion(false); callado || aviso(NUBE ? 'Sin conexión. Ves los últimos datos guardados.' : 'El Mac no responde. ¿Está encendido y en la misma Wi‑Fi?'); }
+  ocupado = false; callado = true; $('ya').classList.remove('gira'); $('jalo').classList.remove('gira'); tiron.ir(0, { resp: .4 });
+}
+const conexion = ok => { $('ya').classList.toggle('sin', !ok); $('ya').setAttribute('aria-label', `${ok ? '' : `Sin conexión${NUBE ? '' : ' con el Mac'}. `}Actualizar. Última vez: ${dt.larga(uf)}, ${uh}`); };
+
+/* ---------- Tirar hacia abajo desde arriba del todo para actualizar ---------- */
+const TOPE = 58, tiron = muelle(0, y => {
+  cinta.style.transform = document.querySelector('.pie').style.transform = y ? `translate3d(0,${y.toFixed(2)}px,0)` : '';
+  $('jalo').firstElementChild.style.opacity = lim((y - 14) / 26, 0, 1); if ($('jalo').classList.contains('gira')) return;
+  $('jarco').setAttribute('stroke-dasharray', `${56.5 * lim((y - 14) / (TOPE - 14), 0, 1)} 57`); $('jtxt').textContent = y >= TOPE ? 'Suelta para actualizar' : 'Tira para actualizar';
+});
+let j0 = null, jy = 0;
+app.addEventListener('touchstart', e => { j0 = RED && !abierta && !$('jalo').classList.contains('gira') && e.touches.length === 1 && scrollY <= 0 ? e.touches[0] : null; jy = -1; }, { passive: true });
+app.addEventListener('touchmove', e => {
+  if (!j0) return; const p = e.touches[0], dx = p.clientX - j0.clientX, dy = p.clientY - j0.clientY;
+  if (jy < 0) { if (!dx && !dy) return; if (dy <= 0 || Math.abs(dx) > dy || !e.cancelable || (g && g.ok)) { j0 = null; return; } g = null; jy = tiron.parar(); }
+  e.preventDefault(); tiron.fijar(jy + goma(Math.max(0, dy), 260));
+}, { passive: false });
+const finTiron = e => {
+  if (!j0 || jy < 0) { j0 = null; return; } j0 = null;
+  if (e.type === 'touchcancel' || tiron.x < TOPE) return tiron.ir(0, { resp: .34 });
+  actualizar(false); $('jalo').classList.add('gira'); $('jarco').setAttribute('stroke-dasharray', '40 57'); $('jtxt').textContent = NUBE ? 'Preguntando a Garmin, tarda un minuto…' : 'Preguntando a Garmin…'; $('voz').textContent = 'Actualizando'; tiron.ir(TOPE - 8, { resp: .3 });
+};
+app.addEventListener('touchend', finTiron); app.addEventListener('touchcancel', finTiron);
+async function llevarDiario() { if (!RED) return; try { if (unir(await pedir('/diario', paquete())) && !document.activeElement.closest('[data-nueva]')) rehacer(); } catch {} } // si falla, sigue guardado aquí y se reintenta al volver
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) return; letra();
+  if (iso(new Date()) !== HOY) { if (!RED || NUBE || await fetch('/estado').then(r => r.ok, () => false)) location.reload(); return; }
+  llevarDiario(); actualizar(true);
+});
+function portada() { // iOS la guarda al añadir el icono; tiene que medir justo lo que la pantalla
+  const c = document.createElement('canvas'), k = devicePixelRatio, w = c.width = Math.min(screen.width, screen.height) * k, h = c.height = Math.max(screen.width, screen.height) * k, x = c.getContext('2d'), f = x.createLinearGradient(0, 0, 0, 544 * k);
+  f.addColorStop(0, '#283339'); f.addColorStop(1, '#101518'); x.fillStyle = f; x.fillRect(0, 0, w, h); x.lineCap = 'round';
+  [[.8, '#16ec06', 40], [.62, '#0093e7', 28.5], [.7, '#7ba1bb', 17]].forEach(([p, col, r]) => [[1, 'rgba(255,255,255,.14)'], [p, col]].forEach(([q, t]) => { x.beginPath(); x.strokeStyle = t; x.lineWidth = 7.5 * k; x.arc(w / 2, h / 2, r * k * 1.1, -Math.PI / 2, -Math.PI / 2 + q * 2 * Math.PI); x.stroke(); }));
+  const l = document.createElement('link'); l.rel = 'apple-touch-startup-image'; l.href = c.toDataURL('image/png'); document.head.append(l);
+}
+if (RED && navigator.standalone === false) (window.requestIdleCallback || setTimeout)(portada);
+if (NUBE) $('irConex').style.display = '';
+if (RED) { $('ya').onclick = () => actualizar(false); llevarDiario(); actualizar(true); }
+
+if (sitio) { scrollTo(0, sitio.y); if (sitio.h) { abrir(sitio.h); alt.fijar(0); $('cont').scrollTop = sitio.hy; } }
+alBajar();
+if (!calma.matches) { // los anillos se llenan al abrir; tras actualizar, van de la nota anterior a la nueva
+  const de = sitio ? sitio.v : [0, 0, 0], a = notas(dias[sel]), tope = [100, 100, 21];
+  const an = [...pags.get(sel).querySelectorAll('.dial')].map((b, i) => ({ arco: b.querySelector('.arco'), c: b.querySelector('.cifra'), de: de[i] || 0, a: a[i], t: tope[i], d: i === 2 ? 1 : 0 })).filter(x => x.a != null && x.a !== x.de);
+  const m = muelle(0, t => an.forEach(x => { const v = x.de + (x.a - x.de) * t; x.arco && x.arco.setAttribute('stroke-dasharray', `${CIR * lim(v / x.t, 0, 1)} ${CIR}`); x.c.textContent = num(t > .995 ? x.a : v, x.d); }));
+  if (an.length) { m.eps = .002; m.fijar(0); m.ir(1, { resp: .8 }); }
+}

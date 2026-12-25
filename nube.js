@@ -1,0 +1,113 @@
+'use strict';
+/* Sports Hub en github.io. Esta página es pública y no lleva ningún dato. Con tu llave, guardada
+   solo en este teléfono, pide los datos a tu repositorio privado y arranca la app (app.js). */
+window.SH = (() => {
+  const API = document.querySelector('meta[name=datos]').content, REPO = API.split('/').pop(), RAMA = 'datos';
+  const LLAVE = 'sh-llave', PANEL = 'sh-panel', ESTADO = 'sh-estado', PENDIENTE = 'sh-pendiente', AUTO_MIN = 45, MANUAL_MIN = 2, ESPERA_S = 240;
+  const $ = id => document.getElementById(id), dormir = ms => new Promise(r => setTimeout(r, ms));
+  const ls = { lee: k => { try { return localStorage.getItem(k); } catch { return null; } }, pon: (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } } };
+  const estado = () => { try { return JSON.parse(ls.lee(ESTADO)); } catch { return null; } };
+
+  async function gh(ruta, { metodo = 'GET', cuerpo, crudo, llave = ls.lee(LLAVE) } = {}) {
+    const corta = new AbortController(), t = setTimeout(() => corta.abort(), 20000);
+    try {
+      const r = await fetch(API + ruta, { method: metodo, cache: 'no-cache', credentials: 'omit', referrerPolicy: 'no-referrer', signal: corta.signal,
+        headers: { Authorization: `Bearer ${llave}`, Accept: `application/vnd.github${crudo ? '.raw' : ''}+json`, 'X-GitHub-Api-Version': '2022-11-28', ...(cuerpo && { 'Content-Type': 'application/json' }) },
+        body: cuerpo && JSON.stringify(cuerpo) });
+      if (!r.ok) throw Object.assign(new Error(`GitHub ${r.status}`), { codigo: r.status });
+      return crudo ? await r.text() : r.status === 204 ? null : await r.json();
+    } finally { clearTimeout(t); }
+  }
+  const archivo = (n, llave) => gh(`/contents/${n}?ref=${RAMA}`, { crudo: true, llave });
+
+  async function bajar(llave) { // guarda lo último y dice si ha cambiado
+    const t = await archivo('panel.json', llave);
+    if (!Array.isArray(JSON.parse(t).dias)) throw new Error('panel');
+    const cambio = t !== ls.lee(PANEL);
+    if (cambio) ls.pon(PANEL, t);
+    return cambio;
+  }
+  async function verEstado() { try { const t = await archivo('estado.json'); ls.pon(ESTADO, t); return JSON.parse(t); } catch (e) { if (e.codigo === 404) return {}; throw e; } }
+
+  async function actualizar({ auto }) {
+    let e = await verEstado(), cambio = false;
+    try { cambio = await bajar(); } catch (x) { if (x.codigo !== 404) throw x; }
+    const edad = (Date.now() - Date.parse(e.marca || 0)) / 60000;
+    if (cambio && auto || edad < (auto ? AUTO_MIN : MANUAL_MIN)) return { cambio, error: cambio ? null : e.error }; // lo guardado se ve ya; a Garmin se le pregunta después
+    const antes = e.marca, fin = Date.now() + ESPERA_S * 1000;
+    try { await gh('/dispatches', { metodo: 'POST', cuerpo: { event_type: 'sincronizar' } }); }
+    catch (x) { if (x.codigo === 403 || x.codigo === 404) return { cambio, error: 'Tu llave no tiene permiso para actualizar. Crea otra con «Contents: Read and write».' }; throw x; }
+    await dormir(15000);
+    while (Date.now() < fin) {
+      e = await verEstado();
+      if (e.marca !== antes) return { cambio: await bajar() || cambio, error: e.error };
+      await dormir(4000);
+    }
+    return { cambio, error: 'GitHub tarda más de lo normal. Los datos llegarán solos.' };
+  }
+
+  // El diario: de cada día gana lo último anotado, sea en este teléfono o en otro
+  const b64 = t => { let s = ''; for (const b of new TextEncoder().encode(t)) s += String.fromCharCode(b); return btoa(s); };
+  const deB64 = t => new TextDecoder().decode(Uint8Array.from(atob(t.replace(/\s/g, '')), c => c.charCodeAt(0)));
+  async function diario(mio) {
+    for (let i = 0; i < 4; i++) {
+      let sha, suyo = { dias: {}, etiquetas: [] };
+      try { const r = await gh(`/contents/diario.json?ref=${RAMA}`); sha = r.sha; suyo = JSON.parse(deB64(r.content)); } catch (e) { if (e.codigo !== 404) throw e; }
+      const dias = { ...suyo.dias };
+      for (const [f, e] of Object.entries(mio.dias)) if (!dias[f] || e.t > dias[f].t) dias[f] = e;
+      const junto = { dias, etiquetas: [...new Set([...suyo.etiquetas, ...mio.etiquetas])] };
+      if (JSON.stringify(junto) === JSON.stringify(suyo)) return junto;
+      try { await gh('/contents/diario.json', { metodo: 'PUT', cuerpo: { message: 'Diario', branch: RAMA, content: b64(JSON.stringify(junto)), ...(sha && { sha }) } }); return junto; }
+      catch (e) { if (e.codigo !== 409 && e.codigo !== 422) throw e; await dormir(400 * (i + 1)); } // alguien escribió a la vez: se repite con lo suyo
+    }
+    throw new Error('diario');
+  }
+
+  const puerta = (m = '') => { $('puerta').hidden = false; $('app').inert = true; $('pmal').textContent = m; };
+  function salir(motivo) { // borra todo lo de este teléfono; si te echa GitHub, menos lo que anotaste y no llegó a subir
+    const deja = motivo && ls.lee(PENDIENTE) ? /^sh\.(diario|marcas|etiquetas)$|^sh-pendiente$/ : /^$/;
+    Object.keys(localStorage).filter(k => /^sh[-.]/.test(k) && !deja.test(k)).forEach(k => localStorage.removeItem(k));
+    if (motivo) try { sessionStorage.setItem('sh-motivo', motivo); } catch {}
+    location.replace(location.pathname);
+  }
+  function arrancar() {
+    document.activeElement?.blur(); $('puerta').remove(); scrollTo(0, 0); $('app').inert = false; $('datos').textContent = ls.lee(PANEL);
+    const s = document.createElement('script'); s.src = 'app.js'; document.body.append(s);
+  }
+  const FALLO = { 401: 'GitHub no reconoce esa llave. Cópiala entera, desde «github_pat_».', 403: 'Esa llave no puede leer tus datos. Revisa el permiso «Contents: Read and write».', 404: `Esa llave no llega a tus datos. Al crearla, elige el repositorio ${REPO}.` };
+  async function entrar(texto) {
+    const llave = (texto.match(/github_pat_\w+/) || [texto.trim()])[0], b = $('pentra');
+    b.disabled = true; $('pmal').textContent = '';
+    try {
+      try { await bajar(llave); } catch (e) { // sin panel todavía, o sin permiso: GitHub responde 404 a las dos cosas
+        if (e.codigo === 404) { await gh('', { llave }); puerta('La llave sirve, pero aún no hay datos. Espera a la primera descarga y vuelve a probar.'); return; }
+        throw e; }
+      if (!ls.pon(LLAVE, llave) || !ls.lee(PANEL)) { puerta('Este navegador no deja guardar la llave. ¿Estás en modo privado?'); return; }
+      $('pllave').value = ''; navigator.storage?.persist?.(); arrancar();
+    } catch (e) { $('pmal').textContent = FALLO[e.codigo] || 'No hay conexión con GitHub. Prueba otra vez.'; } finally { b.disabled = false; }
+  }
+
+  $('pform').onsubmit = e => { e.preventDefault(); entrar($('pllave').value); };
+  $('pcrea').href = `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams({ name: 'Sports Hub', description: 'Abrir Sports Hub en mi teléfono', target_name: API.split('/').at(-2), expires_in: 365, contents: 'write' })}`;
+  if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) $('pinicio').hidden = true;
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (ls.lee(LLAVE) && ls.lee(PANEL)) arrancar();
+  else { let m = ''; try { m = sessionStorage.getItem('sh-motivo') || ''; sessionStorage.removeItem('sh-motivo'); } catch {} puerta(m); }
+
+  return {
+    estado, salir,
+    async pedir(ruta, cuerpo) {
+      try {
+        if (ruta !== '/diario') return await actualizar(cuerpo);
+        ls.pon(PENDIENTE, '1'); const r = await diario(cuerpo); localStorage.removeItem(PENDIENTE); return r;
+      }
+      catch (e) { if (e.codigo === 401) salir('Tu llave ha caducado o se ha borrado. Crea otra y pégala aquí.'); throw e; }
+    },
+    pasosSalud: [
+      `Instala solo los datos que tengas en Salud: ${['peso', 'grasa', 'agua', 'comida'].map(k => `<a href="${encodeURI(`atajos/Enviar ${k}.shortcut`)}" target="_blank" rel="noopener">${k}</a>`).join(', ')}. Se descarga; ábrelo y toca <b>Configurar atajo</b>.`,
+      'Pega tu llave, la misma de esta app, y toca <b>Agregar atajo</b>. Queda guardada dentro: no lo compartas.',
+      'Ejecútalo una vez y acepta los permisos: <b>30 días</b> de historial bastan y, al enviar, elige <b>Permitir siempre</b>.',
+      'Para que se envíe solo: en Atajos, <b>Automatización</b>, cada día a una hora, <b>Ejecutar de inmediato</b>, y elige los que hayas instalado.',
+    ],
+  };
+})();
