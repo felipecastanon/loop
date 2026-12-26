@@ -1,6 +1,10 @@
 /* Guarda la pantalla de la app, nunca tus datos, para que abra al instante y sin conexión. */
-const V = '2195c95be282', ARCHIVOS = ['./', 'nube.js', 'app.js', 'app.webmanifest', 'icono.png', 'icono-512.png'];
-self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(V).then(c => c.addAll(ARCHIVOS.map(u => new Request(u, { cache: 'reload' }))))); });
+const V = '397c5fb15f83', ARCHIVOS = ['./', 'nube.js', 'app.js', 'app.webmanifest', 'icono.png', 'icono-512.png'];
+self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(guardar()); });
+async function guardar() { // si el servidor aún mezcla dos versiones, no se guarda ninguna y se prueba otra vez al volver
+  const c = await caches.open(V); await c.addAll(ARCHIVOS.map(u => new Request(u, { cache: 'reload' })));
+  for (const u of ['./', 'app.js']) if (!(await (await c.match(u)).text()).includes(V)) { await caches.delete(V); throw new Error('Versión a medias'); }
+}
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== V).map(n => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);

@@ -1,4 +1,11 @@
 'use strict';
+if (document.documentElement.dataset.v !== '397c5fb15f83') {
+  let n = 6; try { n = +sessionStorage.getItem('sh-v') || 0; sessionStorage.setItem('sh-v', n + 1); } catch {}
+  if (n < 6) setTimeout(() => location.reload(), 300 + 500 * n);
+  else document.getElementById('app').innerHTML = '<p style="padding:6rem 1.4rem;text-align:center">Hay una versión nueva. Cierra la app y vuelve a abrirla.</p>';
+  throw new Error('Versión a medias');
+}
+try { sessionStorage.removeItem('sh-v'); } catch {}
 const D = JSON.parse(document.getElementById('datos').textContent), dias = D.dias;
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -61,6 +68,9 @@ const nivelEstres = v => v <= 25 ? ['Reposo', 'var(--azul)'] : v <= 50 ? ['Bajo'
 
 const ico = (p, w = 18, g = 2) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${g}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 const I = {
+  casa: '<path d="M4 10.700L12 4l8 6.700V19a1.500 1.500 0 01-1.500 1.500h-3.700v-5.300H9.200v5.300H5.500A1.500 1.500 0 014 19z"/>', corazon: '<path d="M12 20.300C6.500 16.600 3.500 13.300 3.500 9.500A4.700 4.700 0 0112 6.800a4.700 4.700 0 018.500 2.700c0 3.800-3 7.100-8.500 10.800z"/>',
+  libreta: '<rect x="5" y="3.500" width="14.500" height="17" rx="3"/><path d="M9 3.500v17M12.800 8.500h3M12.800 12h3"/>', barras: '<path d="M5 14v6M12 9v11M19 4v16"/>', lista: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  ajustes: '<path d="M4 8h8M18 8h2M4 16h2M12 16h8"/><circle cx="15" cy="8" r="2.700"/><circle cx="9" cy="16" r="2.700"/>', enlace: '<path d="M10 14a4 4 0 005.700 0l3-3A4 4 0 0013 5.300l-1 1M14 10a4 4 0 00-5.700 0l-3 3A4 4 0 0011 18.700l1-1"/>', tabla: '<rect x="4" y="4.500" width="16" height="15" rx="3"/><path d="M4 10h16M10 10v9.500"/>', duda: '<circle cx="12" cy="12" r="8.500"/><path d="M9.700 9.700a2.400 2.400 0 114 1.800c-.9.700-1.700 1.200-1.700 2.300M12 16.700v.1"/>',
   refresca: '<path d="M20 12a8 8 0 11-2.400-5.700M20 3.500V8h-4.500"/>', abajo: '<path d="M6 9.500l6 6 6-6"/>', lupa: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>', cal: '<rect x="4" y="5.500" width="16" height="14.500" rx="3"/><path d="M4 10h16M8.500 3v4M15.500 3v4"/>', pinza: '<path d="M5 9h14M5 15h14"/>', mas: '<path d="M12 6v12M6 12h12"/>', menos: '<path d="M6 12h12"/>', linea: '<path d="M4 16l5-6 4 4 7-8"/>',
   der: '<path d="M9 5l7 7-7 7"/>', izq: '<path d="M15 5l-7 7 7 7"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', ok: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', ojo: '<path d="M12 6v8M12 18v.1"/>',
   luna: '<path d="M20 14.5A8.5 8.5 0 019.500 4 8.500 8.500 0 1020 14.500z"/>', fuego: '<path d="M12 3c1 4 5.500 5.500 5.500 10.500a5.500 5.500 0 01-11 0C6.500 11 8 10 8.500 8c1.500.5 2 1.500 2.500 3 1-2 1.500-5 1-8z" fill="currentColor"/>',
@@ -172,24 +182,22 @@ function pagina(i) {
   const filaSueno = d.sueno_h == null ? '' : `<button class="act press" data-abrir="sueno" aria-label="Sueño: ${hmL(d.sueno_h)}, de ${hora(d.dormir)} a ${hora(d.despertar)}"><span class="placa n" style="--c:#56788f">${ico(I.luna)}${hm(d.sueno_h)}</span><span class="rot">Sueño</span><span class="horas n">${hora(d.dormir)}<br>${hora(d.despertar)}</span></button>`;
   const acts = d.actividades.map(a => { const [h, m] = (a.hora || '0:0').split(':').map(Number);
     return `<button class="act press" data-abrir="strain" aria-label="${esc(a.nombre)}: strain ${num(a.strain, 1)}${a.hora ? `, a las ${a.hora}, ${num(a.min)} minutos` : ''}"><span class="placa n" style="--c:#0077bd">${ico(iconoAct(a.tipo || ''))}${num(a.strain, 1)}</span><span class="rot">${esc(a.nombre)}</span><span class="horas n">${a.hora || '–'}<br>${a.hora ? reloj(h * 60 + m + a.min) : ''}</span></button>`; }).join('');
-  el.innerHTML = `
+  const parte = (p, h) => `<div class="parte" data-p="${p}">${h}</div>`, esta = vivo || (d.fecha === AYER && i === dias.length - 1 && new Date().getHours() < 5) ? noche(d) : '';
+  el.innerHTML = parte('inicio', `<h1 class="solo">Inicio</h1>
     <div class="diales">${[['sueno', 'Sueño', aroSueno(d)], ['recovery', 'Recuperación', aroRec(d)], ['strain', 'Strain', aroStrain(d)]].map(([k, n, a]) => `<button class="dial press" data-abrir="${k}">${a}<span class="rot">${n}${ico(I.der, 11, 3)}</span></button>`).join('')}</div>
     <div>${av.map(a => `<div class="aviso">${a}</div>`).join('')}</div>
     ${tarjetaHoy(d, vivo, t, ps)}
+    <div class="rejilla"><div class="carta"><h2 class="rot">Actividades</h2><div class="acts">${filaSueno + acts || '<p class="sub">Nada registrado este día.</p>'}</div></div>${esta}</div>`)
+  + parte('salud', `<h1>Salud</h1><p>Tus señales, comparadas con lo normal en ti.</p>
     <div class="duo">
       <button class="carta press" data-abrir="salud" aria-label="Monitor de salud: ${!vit.length ? 'sin rango aún' : `${vit.length - fuera.length} de ${vit.length} métricas en rango`}"><span class="cab"><span class="rot">Monitor <br class="corte">de salud</span>${ico(I.der, 16)}</span><span class="mini" style="--c:${cs}"><span class="chapa">${ico(!vit.length ? I.menos : fuera.length ? I.ojo : I.ok, 18, 3)}</span><span><span class="rot">${!vit.length ? 'Sin rango aún' : fuera.length ? 'Fuera de rango' : 'En rango'}</span><br><span class="sub">${vit.length ? `${vit.length - fuera.length}/${vit.length} métricas` : 'Faltan noches'}</span></span></span></button>
       <button class="carta press" data-abrir="estres" aria-label="Monitor de estrés: ${et}, ${num(d.estres)}, ${vivo ? 'hasta ahora' : abierto(d) ? `hasta las ${uh}` : 'media del día'}"><span class="cab"><span class="rot">Monitor <br class="corte">de estrés</span>${ico(I.der, 16)}</span><span class="mini" style="--c:${ec}"><span class="chapa n">${num(d.estres)}</span><span><span class="rot">${et}</span><br><span class="sub">${vivo ? 'Hasta ahora' : abierto(d) ? `Hasta las ${uh}` : 'Media del día'}</span></span></span></button>
     </div>
-    <div class="cuerpo">
-      <div><h2>Mi día</h2><div class="pila">
-        <div class="carta"><h3 class="rot">Actividades</h3><div class="acts">${filaSueno + acts || '<p class="sub">Nada registrado este día.</p>'}</div></div>
-        ${vivo || (d.fecha === AYER && i === dias.length - 1 && new Date().getHours() < 5) ? noche(d) : ''}${i ? diarioHtml(i) : ''}
-      </div></div>
-      <div><div class="tit2"><h2>Mi panel</h2><button data-abrir="editar">Editar</button></div><div class="carta filas">${visibles().map(k => { const m = MET[k], [f, b] = tend(m, d, k);
+    <div class="tit2"><h2>Mi panel</h2><button data-abrir="editar">Editar</button></div><div class="carta filas">${visibles().map(k => { const m = MET[k], [f, b] = tend(m, d, k);
         return `<button class="fila press" data-abrir="${k === 'estres' ? 'estres' : 'met:' + k}" aria-label="${m.t}: ${fmt(m, m.v(d))} ${m.u}. Tu media: ${b}"><span class="rot">${m.t}</span>${chispa(m, i)}<span class="val"><span class="n" style="color:var(--tinta)">${f}${fmt(m, m.v(d))} <small>${m.u}</small></span><span>${b === '–' ? b : `media ${b}`}</span></span>${ico(I.der, 14)}</button>`; }).join('')}</div>
-        <p class="sub" style="margin:.6rem 0 0;font-size:.8125rem">Debajo de cada valor, tu media de los 30 días anteriores.</p></div>
-    </div>
-    ${lejos(i)}`;
+    <p class="sub" style="margin:.6rem 0 0;font-size:.8125rem">Debajo de cada valor, tu media de los 30 días anteriores.</p>`)
+  + parte('diario', `<h1>Diario</h1><p>Anota lo que haces y descubre qué te ayuda a recuperarte.</p><div class="rejilla">${i ? diarioHtml(i) : '<div class="carta"><p class="sub">Es tu primer día con datos: el diario empieza en el siguiente.</p></div>'}${tarjetaHabitos()}</div>`)
+  + parte('progreso', `<h1>Progreso</h1><p>Cómo vas esta semana y este mes.</p>${seg('rev', REV.map(p => p[0]), rev)}<div class="rejilla"><div class="rejilla repaso" style="display:contents">${repaso(i)}</div>${tarjetaForma()}</div>`);
   return el;
 }
 
@@ -221,7 +229,7 @@ function rotular() {
   $('antes').disabled = !sel; $('despues').disabled = sel === dias.length - 1;
   const d = dias[sel], m = (f, c, t) => `<span><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke-width="4" aria-hidden="true"><circle cx="10" cy="10" r="8" stroke="rgba(255,255,255,.2)"/><circle cx="10" cy="10" r="8" stroke="${c}" transform="rotate(-90 10 10)" stroke-dasharray="${50.27 * lim(f || 0, 0, 1)} 51"/></svg>${t}</span>`;
   $('mini').innerHTML = m(d.sueno_rend / 100, 'var(--sueno)', num(d.sueno_rend)) + m(d.recovery / 100, d.zona ? ZONA[d.zona].c : 'none', num(d.recovery)) + m(d.strain / 21, 'var(--strain)', num(d.strain, 1));
-  $('mini').setAttribute('aria-label', `Sueño ${num(d.sueno_rend)}, recuperación ${num(d.recovery)}, strain ${num(d.strain, 1)}. Volver arriba`);
+  $('mini').setAttribute('aria-label', `Sueño ${num(d.sueno_rend)}, recuperación ${num(d.recovery)}, strain ${num(d.strain, 1)}. Volver arriba`); avisarSalud(d);
 }
 let destino = sel;
 const irA = (i, o = {}) => { destino = lim(i, 0, dias.length - 1); pos.ir(destino, { fin: vecinos, ...o }); };
@@ -445,7 +453,7 @@ const habitosDiario = () => etiquetas().map(([k, t]) => ({ t, ...impacto(d => di
 const claros = () => [...AUTO, ...habitosDiario()].filter(h => h.claro).sort((a, b) => Math.abs(b.dif) - Math.abs(a.dif));
 function diarioHtml(i) {
   const f = dias[i].fecha, v = dias[i - 1].fecha, q = diario[f];
-  return `<div class="carta" data-dia="${f}"><div class="cab"><h3 class="rot">Diario</h3><span class="sub">${q ? 'Anotado' : 'Un toque y listo'}</span></div><p style="margin-top:.5rem;font-size:.95rem">¿Qué hubo ${v === AYER ? 'ayer' : `el ${dt.larga(v).replace(/,/g, '')}`}?</p>
+  return `<div class="carta" data-dia="${f}"><div class="cab"><h2 class="pregunta">¿Qué hubo ${v === AYER ? 'ayer' : `el ${dt.larga(v).replace(/,/g, '')}`}?</h2><span class="sub">${q ? 'Anotado' : ''}</span></div>
     <div class="pildoras">${etiquetas().map(([k, t]) => `<button data-diario="${esc(k)}" aria-pressed="${!!q && q.includes(k)}">${esc(t)}</button>`).join('')}<button class="nada" data-diario="" aria-pressed="${!!q && !q.length}">Nada de esto</button><form data-nueva><input name="t" maxlength="28" placeholder="Añadir otro…" aria-label="Añadir otro hábito" autocomplete="off" enterkeyhint="done"></form></div></div>`;
 }
 function anotar(f, k) {
@@ -475,13 +483,21 @@ function periodo(i, n) {
   return { v, p: p.length >= n * .8 ? p : [], val, razon: c != null && h ? c / h : null, ini: v[0], fin: v[v.length - 1] };
 }
 const textoCarga = r => r == null ? 'Aún no hay 4 semanas previas para comparar tu carga.' : r > 1.3 ? `Carga un ${num((r - 1) * 100)} % por encima de lo habitual: buena semana para aflojar.` : r < .7 ? `Carga un ${num((1 - r) * 100)} % por debajo de lo habitual: tienes sitio para más.` : 'Tu carga está en la línea de tus últimas 4 semanas.';
-function lejos(i) {
-  const s = periodo(i, 7), r = s.val(s.v, d => d.recovery), a = s.val(s.p, d => d.recovery), c = claros(), f = D.forma, dif = r != null && a != null ? Math.round(r) - Math.round(a) : null;
-  return `<div class="lejos"><h2>Más allá de hoy</h2>
-    <button class="carta press" data-abrir="semana"><span class="cab"><span class="rot">Tu semana</span>${ico(I.der, 16)}</span><span class="siete" aria-hidden="true">${s.v.map(d => `<span><span><i style="height:${d.recovery ?? 0}%;--c:${d.zona ? ZONA[d.zona].c : 'none'}"></i></span>${dt.pildora(d.fecha)[0].toUpperCase()}</span>`).join('')}</span>
-      <p>${r == null ? 'Faltan noches para resumir la semana.' : `Recuperación media del ${num(r)} %${dif == null ? '' : dif ? `, ${Math.abs(dif)} puntos ${dif > 0 ? 'más' : 'menos'} que la anterior` : ', igual que la anterior'}.`} ${textoCarga(s.razon)}</p></button>
-    <button class="carta press" data-abrir="habitos"><span class="cab"><span class="rot">Qué te funciona</span>${ico(I.der, 16)}</span>${c.length ? c.slice(0, 3).map(h => `<span class="efecto" style="--c:${tono(h.dif)}"><b class="n">${pts(Math.round(h.dif))}</b><span>${esc(h.t)}</span></span>`).join('') + '<p class="sub">Puntos de recuperación, comparando tus días con y sin.</p>' : '<p>Todavía no hay ningún hábito que se distinga de la casualidad. Usa el diario unos días y mira aquí.</p>'}</button>
-    ${f.edad_fisica || f.vo2 ? `<button class="carta press" data-abrir="forma"><span class="cab"><span class="rot">Forma física</span>${ico(I.der, 16)}</span><span class="trio" style="grid-template-columns:repeat(${f.edad_fisica && f.vo2 ? 2 : 1},1fr)">${f.edad_fisica ? `<span><b class="n">${num(f.edad_fisica)}</b><br><span class="sub">Edad física</span></span>` : ''}${f.vo2 ? `<span><b class="n">${num(f.vo2)}</b><br><span class="sub">VO₂ máx.</span></span>` : ''}</span>${f.edad_fisica && f.edad ? `<p>${Math.abs(f.edad - f.edad_fisica) < 1 ? 'La misma que tu edad real.' : `${num(Math.abs(f.edad - f.edad_fisica))} años ${f.edad > f.edad_fisica ? 'menos' : 'más'} que tu edad real, según Garmin.`}</p>` : ''}</button>` : ''}</div>`;
+function tarjetaHabitos() {
+  const c = claros();
+  return `<button class="carta suelta press" data-abrir="habitos"><span class="cab"><span class="rot">Qué te funciona</span>${ico(I.der, 16)}</span>${c.length ? c.slice(0, 3).map(h => `<span class="efecto" style="--c:${tono(h.dif)}"><b class="n">${pts(Math.round(h.dif))}</b><span>${esc(h.t)}</span></span>`).join('') + '<p class="sub">Puntos de recuperación, comparando tus días con y sin.</p>' : '<p>Todavía no hay ningún hábito que se distinga de la casualidad. Usa el diario unos días y mira aquí.</p>'}</button>`;
+}
+function tarjetaForma() {
+  const f = D.forma; if (!f.edad_fisica && !f.vo2) return '';
+  return `<button class="carta suelta press" data-abrir="forma"><span class="cab"><span class="rot">Forma física</span>${ico(I.der, 16)}</span><span class="trio" style="grid-template-columns:repeat(${f.edad_fisica && f.vo2 ? 2 : 1},1fr)">${f.edad_fisica ? `<span><b class="n">${num(f.edad_fisica)}</b><br><span class="sub">Edad física</span></span>` : ''}${f.vo2 ? `<span><b class="n">${num(f.vo2)}</b><br><span class="sub">VO₂ máx.</span></span>` : ''}</span>${f.edad_fisica && f.edad ? `<p>${Math.abs(f.edad - f.edad_fisica) < 1 ? 'La misma que tu edad real.' : `${num(Math.abs(f.edad - f.edad_fisica))} años ${f.edad > f.edad_fisica ? 'menos' : 'más'} que tu edad real, según Garmin.`}</p>` : ''}</button>`;
+}
+function repaso(i) { // la semana o el mes que acaba en ese día
+  const n = REV[rev][1], s = periodo(i, n), c = (t, q, f, mejor) => { const a = s.val(s.v, q), b = s.val(s.p, q), d = a != null && b != null ? a - b : null, pl = d == null || Math.abs(d) < Math.abs(b) * .03; return `<span><span class="rot">${t}</span><br><b class="n">${pl ? '' : flecha(d > 0, tono(d * mejor))}${a == null ? '–' : f(a)}</b><br><span class="sub">${d == null ? 'Sin periodo previo' : pl ? 'Como antes' : `antes ${f(b)}`}</span></span>`; };
+  const con = s.v.filter(d => d.recovery != null).sort((a, b) => b.recovery - a.recovery), dia = (d, t) => d ? `<button class="act press" data-dia-ir="${dias.indexOf(d)}"><span class="placa tinte n" style="--c:${ZONA[d.zona].x || ZONA[d.zona].c}">${d.recovery} %</span><span><span class="rot">${t}</span><span class="sub">${dt.larga(d.fecha)}</span></span><span class="horas n">${hm(d.sueno_h)}<br>HRV ${num(d.hrv)}</span></button>` : '';
+  const q = k => s.v.filter(d => d.zona === k).length;
+  return `<div class="carta suelta"><div class="cab"><h2 class="rot">Tus medias</h2><span class="sub">${dt.corta(s.ini.fecha)} – ${dt.corta(s.fin.fecha)}</span></div><div class="trio">${c('Recuperación', d => d.recovery, x => num(x) + ' %', 1)}${c('Strain', d => abierto(d) ? null : d.strain, x => num(x, 1), 0)}${c('Sueño', d => d.sueno_h, hm, 1)}</div><p>${textoCarga(s.razon)}</p></div>
+    <div class="carta suelta"><h2 class="rot">Tu recuperación</h2><span class="siete${n > 7 ? ' muchos' : ''}" aria-hidden="true">${s.v.map(d => `<span><span><i style="height:${d.recovery ?? 0}%;--c:${d.zona ? ZONA[d.zona].c : 'none'}"></i></span>${n > 7 ? '' : dt.pildora(d.fecha)[0].toUpperCase()}</span>`).join('')}</span><div class="barras">${[['verde', 'Alta'], ['amarillo', 'Media'], ['rojo', 'Baja']].map(([k, t]) => barra(t, q(k) / Math.max(con.length, 1), ZONA[k].c, `${q(k)} ${q(k) === 1 ? 'día' : 'días'}`)).join('')}</div></div>
+    ${con.length > 1 ? `<div class="carta"><h2 class="rot">Para comparar</h2><div class="acts">${dia(con[0], 'Tu mejor día')}${dia(con[con.length - 1], 'Tu peor día')}</div></div>` : ''}`;
 }
 
 /* ---------- Mi panel a tu gusto ---------- */
@@ -511,10 +527,10 @@ function editor(c) {
 
 /* ---------- Calendario y buscador ---------- */
 const plano = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-const INDICE = [['recovery', 'Recuperación', 'puntos nota'], ['strain', 'Strain', 'esfuerzo zonas pulso simulador entrenar'], ['sueno', 'Sueño', 'dormir fases rem profundo deuda'], ['salud', 'Monitor de salud', 'rangos oxigeno spo2'], ['estres', 'Monitor de estrés', ''], ['semana', 'Tu semana y tu mes', 'resumen carga'], ['habitos', 'Qué te funciona', 'habitos diario alcohol cafeina'], ['forma', 'Forma física', 'edad fisica vo2'], ['editar', 'Editar mi panel', 'ordenar ocultar personalizar ajustes'], ['tabla', 'Todos los datos en tabla', ''], ['calculo', 'Cómo se calcula', 'formula ayuda'], ...Object.entries(MET).filter(([k]) => k !== 'estres').map(([k, m]) => ['met:' + k, m.t, ''])];
+const INDICE = [['recovery', 'Recuperación', 'puntos nota'], ['strain', 'Strain', 'esfuerzo zonas pulso simulador entrenar'], ['sueno', 'Sueño', 'dormir fases rem profundo deuda'], ['salud', 'Monitor de salud', 'rangos oxigeno spo2'], ['estres', 'Monitor de estrés', ''], ['p:progreso', 'Tu semana y tu mes', 'progreso resumen carga'], ['p:diario', 'Diario', 'anotar habitos'], ['habitos', 'Qué te funciona', 'habitos diario alcohol cafeina'], ['forma', 'Forma física', 'edad fisica vo2'], ['editar', 'Editar mi panel', 'ordenar ocultar personalizar ajustes'], ['tabla', 'Todos los datos en tabla', ''], ['calculo', 'Cómo se calcula', 'formula ayuda'], ...Object.entries(MET).filter(([k]) => k !== 'estres').map(([k, m]) => ['met:' + k, m.t, ''])];
 function buscar(t) {
   const q = plano(t).trim().split(/\s+/), tiene = s => q.every(p => plano(s).split(/[\s/]+/).some(w => w.startsWith(p)));
-  const r = INDICE.filter(([, n, x]) => tiene(n + ' ' + x)).map(([k, n]) => `<button data-abrir="${k}">${ico(I.linea, 18)}<span>${n}</span></button>`);
+  const r = INDICE.filter(([, n, x]) => tiene(n + ' ' + x)).map(([k, n]) => `<button data-${k.startsWith('p:') ? `ir="${k.slice(2)}"` : `abrir="${k}"`}>${ico(I.linea, 18)}<span>${n}</span></button>`);
   for (let i = dias.length - 1; i >= 0 && r.length < 14; i--) { const d = dias[i], [, m, n] = d.fecha.split('-').map(Number), ac = d.actividades.filter(a => tiene(`${a.nombre} ${DEPORTE[a.tipo] || ''}`));
     if (ac.length || tiene(`${dt.larga(d.fecha)} ${dt.corta(d.fecha)}`) || plano(t).trim() === `${n}/${m}` || (d.fecha === HOY && tiene('hoy')) || (d.fecha === AYER && tiene('ayer'))) r.push(`<button data-dia-ir="${i}">${ico(ac.length ? iconoAct(ac[0].tipo || '') : I.cal, 18)}<span>${ac.length ? esc(ac[0].nombre) : dt.larga(d.fecha)}</span><span class="sub">${ac.length ? dt.pildora(d.fecha) : d.recovery == null ? '' : d.recovery + ' %'}</span></button>`); }
   return r.length ? r.join('') : '<p class="sub" style="padding:.6rem">Nada con ese nombre. Prueba con una métrica, un deporte o un día, como «13 dic».</p>';
@@ -531,13 +547,6 @@ Object.assign(FICHA, {
     al: c => { const q = c.querySelector('#q'), r = c.querySelector('#res'), k = c.querySelector('#cal'); q.oninput = () => { const v = q.value.trim(); r.hidden = !v; k.hidden = !!v; if (v) r.innerHTML = buscar(v); };
       c.onkeydown = e => { if (!r.isConnected || r.hidden) return; const b = [...r.querySelectorAll('button')], i = b.indexOf(document.activeElement); if (e.key === 'Enter' && e.target === q && b[0]) { e.preventDefault(); b[0].click(); } const s = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (s && b.length) { e.preventDefault(); (i + s < 0 ? q : b[Math.min(i + s, b.length - 1)]).focus(); } }; } }),
   editar: () => ({ t: 'Editar mi panel', s: 'Arrastra para ordenar', h: `<div class="orden">${ordenadas().filter(k => !/^(peso|grasa|agua|comida)$/.test(k) || dias.some(d => MET[k].v(d) != null)).map(k => `<div data-k="${k}"><button class="pinza" aria-label="Mover ${MET[k].t}. Usa las flechas arriba y abajo">${ico(I.pinza, 20)}</button><span>${MET[k].t}</span><button class="inter toque" role="switch" aria-checked="${!gusto.fuera.includes(k)}" aria-label="Mostrar ${MET[k].t}"></button></div>`).join('')}</div>`, al: editor }),
-  semana: () => { const n = REV[rev][1], s = periodo(sel, n), c = (t, q, f, mejor) => { const a = s.val(s.v, q), b = s.val(s.p, q), d = a != null && b != null ? a - b : null, pl = d == null || Math.abs(d) < Math.abs(b) * .03; return `<span><span class="rot">${t}</span><br><b class="n">${pl ? '' : flecha(d > 0, tono(d * mejor))}${a == null ? '–' : f(a)}</b><br><span class="sub">${d == null ? 'Sin periodo previo' : pl ? 'Como antes' : `antes ${f(b)}`}</span></span>`; };
-    const con = s.v.filter(d => d.recovery != null).sort((a, b) => b.recovery - a.recovery), dia = (d, t) => d ? `<button class="act press" data-dia-ir="${dias.indexOf(d)}"><span class="placa tinte n" style="--c:${ZONA[d.zona].x || ZONA[d.zona].c}">${d.recovery} %</span><span><span class="rot">${t}</span><span class="sub">${dt.larga(d.fecha)}</span></span><span class="horas n">${hm(d.sueno_h)}<br>HRV ${num(d.hrv)}</span></button>` : '';
-    const q = k => s.v.filter(d => d.zona === k).length;
-    return { t: 'Tu resumen', s: `${dt.corta(s.ini.fecha)} – ${dt.corta(s.fin.fecha)}`, h: `${seg('rev', REV.map(p => p[0]), rev)}<section class="trio">${c('Recuperación', d => d.recovery, x => num(x) + ' %', 1)}${c('Strain', d => abierto(d) ? null : d.strain, x => num(x, 1), 0)}${c('Sueño', d => d.sueno_h, hm, 1)}</section>
-      <section><h3 class="rot">Tus días</h3><div class="barras">${[['verde', 'Alta'], ['amarillo', 'Media'], ['rojo', 'Baja']].map(([k, t]) => barra(t, q(k) / Math.max(con.length, 1), ZONA[k].c, `${q(k)} ${q(k) === 1 ? 'día' : 'días'}`)).join('')}</div></section>
-      <section><h3 class="rot">Carga de 7 días</h3><p style="font-size:.95rem">${textoCarga(s.razon)}</p></section>
-      ${con.length > 1 ? `<section><h3 class="rot">Para comparar</h3><div class="carta filas acts">${dia(con[0], 'Tu mejor día')}${dia(con[con.length - 1], 'Tu peor día')}</div></section>` : ''}` }; },
   habitos: () => { const au = AUTO.filter(h => h.dif != null), di = habitosDiario(), dd = di.filter(h => h.dif != null), o = (a, b) => Math.abs(b.dif) - Math.abs(a.dif), t = [...au, ...dd], cl = t.filter(h => h.claro).sort(o), no = t.filter(h => !h.claro).sort(o), falta = di.filter(h => h.dif == null && h.si), nd = Object.keys(diario).length;
     const bl = (tt, l) => l.length ? `<section><h3 class="rot">${tt}</h3><div class="carta" style="padding-block:.1rem">${l.map(filaHab).join('')}</div></section>` : '';
     return { t: 'Qué te funciona', s: 'Puntos de recuperación, con y sin', h: `${bl('Se nota', cl)}${bl('Aún puede ser casualidad', no)}<p class="sub" style="margin-top:.8rem">El punto es la diferencia media; la franja, el margen de error. Si cruza el centro, no está claro. Que vayan juntos no prueba que uno cause el otro, y el sueño ya cuenta un 20 % en la nota: por eso se muestra también la HRV.</p>
@@ -591,7 +600,7 @@ function abrir(tipo, boton) {
   abierta = tipo; foco = boton || foco; H = hoja.offsetHeight;
   hoja.style.visibility = velo.style.visibility = 'visible'; hoja.style.pointerEvents = velo.style.pointerEvents = '';
   rellenar(tipo); $('cont').scrollTop = 0;
-  app.style.transformOrigin = `50% ${scrollY}px`; app.inert = true; document.documentElement.style.overflow = 'hidden';
+  app.style.transformOrigin = `50% ${scrollY}px`; app.inert = $('menu').inert = true; document.documentElement.style.overflow = 'hidden';
   if (nueva) alt.fijar(H);
   if (!hoja.contains(document.activeElement)) hoja.focus({ preventScroll: true });
   if (!$('toast').dataset.accion) $('toast').classList.remove('ve');
@@ -602,7 +611,7 @@ let vigia = null;
 function cerrar(o = {}) {
   if (!abierta) return;
   if (vigia) { vigia.destroy(); vigia = null; }
-  abierta = null; app.inert = false; document.documentElement.style.overflow = ''; hoja.style.pointerEvents = velo.style.pointerEvents = 'none'; // el fondo responde ya, sin esperar a que baje
+  abierta = null; app.inert = $('menu').inert = false; document.documentElement.style.overflow = ''; hoja.style.pointerEvents = velo.style.pointerEvents = 'none'; // el fondo responde ya, sin esperar a que baje
   alBajar(); const vuelve = foco && (foco.isConnected ? foco : foco.dataset.abrir && document.querySelector(`.pagina:not(.vecina) [data-abrir="${foco.dataset.abrir}"]`));
   vuelve && vuelve.focus({ preventScroll: true });
   alt.ir(H + 40, { resp: .32, ...o, fin: () => { hoja.style.visibility = velo.style.visibility = 'hidden'; app.style.transform = ''; $('cont').textContent = ''; } });
@@ -628,33 +637,79 @@ document.addEventListener('click', e => {
   const s = e.target.closest('[data-seg] button');
   if (s) { const c = s.closest('[data-seg]'), i = +s.dataset.i; marcar(c, i);
     if (c.dataset.seg === 'per') { per = i; tendencia($('cont').querySelector('[data-g=tend]'), abierta.startsWith('met:') ? abierta.slice(4) : abierta, sel); }
-    else if (c.dataset.seg === 'rev') { rev = i; rellenar('semana'); $('cont').querySelector(`[data-seg=rev] [data-i="${i}"]`).focus({ preventScroll: true }); }
+    else if (c.dataset.seg === 'rev') { rev = i; pags.forEach((e, j) => { marcar(e.querySelector('[data-seg=rev]'), i); e.querySelector('.repaso').innerHTML = repaso(j); }); }
     else if (c.dataset.seg === 'dep') simular(i);
     else { plan = i; guardar('plan', i); pintarNoche(); }
     return; }
   const w = e.target.closest('[data-desp]');
   if (w) { const u = dias[dias.length - 1]; arriba = ((arriba ?? u.despertar_manana.min) + +w.dataset.desp + 1440) % 1440; pintarNoche(); document.querySelector(`#noche [data-desp="${w.dataset.desp}"]`).focus({ preventScroll: true }); return; }
   const n = e.target.closest('[data-diario]'); if (n) { anotar(n.closest('[data-dia]').dataset.dia, n.dataset.diario); return; }
-  const j = e.target.closest('[data-dia-ir]'); if (j) { foco = $('fecha'); cerrar(); saltarA(+j.dataset.diaIr); return; }
+  const j = e.target.closest('[data-dia-ir]'); if (j) { foco = $('fecha'); cerrar(); if (parte === 'mas' || j.closest('.repaso')) irParte('inicio'); saltarA(+j.dataset.diaIr); return; }
+  const p = e.target.closest('[data-ir]'); if (p) { if (abierta) { foco = null; cerrar(); if (p.dataset.ir === parte) return; } irParte(p.dataset.ir); return; }
   const b = e.target.closest('[data-abrir]'); if (b) abrir(b.dataset.abrir, b);
 });
 addEventListener('keydown', e => { const escribe = /^(INPUT|TEXTAREA)$/.test(e.target.tagName);
   if ((e.key === 'k' && (e.metaKey || e.ctrlKey)) || (e.key === '/' && !escribe)) { e.preventDefault(); abrir('ir', $('fecha')); $('q').focus(); return; }
   if (escribe && e.key !== 'Escape') return;
-  if (e.key === 'Escape') cerrar(); else if (!abierta && !e.metaKey && !e.altKey && !e.ctrlKey) { if (e.key === 'ArrowLeft') irA(destino - 1); if (e.key === 'ArrowRight') irA(destino + 1); } });
-const alBajar = () => { if (abierta) return; app.firstElementChild.classList.toggle('sobre', scrollY > 6); $('mini').classList.toggle('ve', scrollY > ancho * .1 + 105); };
+  if (e.key === 'Escape') cerrar(); else if (!abierta && parte !== 'mas' && !e.metaKey && !e.altKey && !e.ctrlKey) { if (e.key === 'ArrowLeft') irA(destino - 1); if (e.key === 'ArrowRight') irA(destino + 1); } });
+const alBajar = () => { if (abierta) return; app.firstElementChild.classList.toggle('sobre', scrollY > 6); $('mini').classList.toggle('ve', parte === 'inicio' && scrollY > ancho * .1 + 105); encoger(); };
 addEventListener('scroll', alBajar, { passive: true });
 $('mini').onclick = () => { $('fecha').focus({ preventScroll: true }); scrollTo({ top: 0, behavior: calma.matches ? 'auto' : 'smooth' }); };
-let tam; addEventListener('resize', () => { cancelAnimationFrame(tam); tam = requestAnimationFrame(() => { letra(); ancho = cinta.clientWidth; colocar(pos.x); if (abierta) { H = hoja.offsetHeight; rellenar(abierta); } }); });
+let tam; addEventListener('resize', () => { cancelAnimationFrame(tam); tam = requestAnimationFrame(() => { letra(); ancho = app.clientWidth; colocar(pos.x); if (abierta) { H = hoja.offsetHeight; rellenar(abierta); } }); });
+
+/* ---------- Menú de abajo ---------- */
+const PARTES = [['inicio', 'Inicio', 'casa'], ['salud', 'Salud', 'corazon'], ['diario', 'Diario', 'libreta'], ['progreso', 'Progreso', 'barras'], ['mas', 'Más', 'lista']];
+const alturas = {}, cual = p => PARTES.findIndex(x => x[0] === p); // cada sección recuerda por dónde ibas
+let parte = 'inicio';
+$('menu').innerHTML = `<div class="barrita"><i class="lente"></i>${PARTES.map(([k, t, i]) => { // al elegirlo se rellena; los trazos de dentro se quedan oscuros
+  const lleno = /casa|corazon|libreta/.test(i) ? I[i].replace(/^<(\w+)/, '<$1 fill="currentColor"').replace('/><path', '/><path stroke="#37444b"') : I[i];
+  return `<button data-ir="${k}"><span class="ic">${ico(I[i], 24)}${ico(lleno, 24, /barras|lista/.test(i) ? 3.4 : 2)}</span><span class="tx">${t}</span></button>`; }).join('')}</div>`;
+const barrita = $('menu').firstElementChild, botones = [...barrita.querySelectorAll('button')];
+const encender = i => botones.forEach((b, j) => b.classList.toggle('va', j === i));
+const lente = muelle(0, x => { barrita.firstElementChild.style.transform = `translate3d(${(x * 100).toFixed(2)}%,0,0)`; }); lente.eps = .002;
+function ponerParte(p) { parte = app.dataset.parte = p; encender(cual(p)); botones.forEach((b, j) => j === cual(p) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); }
+function irParte(p, o) {
+  lente.ir(cual(p), o);
+  if (p === parte) { encender(cual(p)); // tocar la sección abierta: arriba del todo y, si ya estabas arriba, al último día
+    if (scrollY > 8) scrollTo({ top: 0, behavior: calma.matches ? 'auto' : 'smooth' }); else if (p !== 'mas' && destino < dias.length - 1) saltarA(dias.length - 1);
+    return; }
+  alturas[parte] = scrollY; app.classList.remove('entra'); app.style.setProperty('--s', Math.sign(cual(p) - cual(parte)));
+  ponerParte(p); void app.offsetWidth; app.classList.add('entra');
+  scrollTo(0, alturas[p] || 0); chico = false; yRef = scrollY; alBajar(); $('voz').textContent = PARTES[cual(p)][1];
+}
+app.addEventListener('animationend', e => { if (e.animationName === 'entra') app.classList.remove('entra'); });
+let chico = false, yRef = 0;
+function encoger() { // baja: se encoge. Sube: vuelve. El rebote del final no cuenta
+  const y = lim(scrollY, 0, Math.max(0, document.documentElement.scrollHeight - innerHeight));
+  yRef = chico ? Math.max(yRef, y) : Math.min(yRef, y);
+  if (y < 40) chico = false; else if (!chico && y > yRef + 24) { chico = true; yRef = y; } else if (chico && y < yRef - 12) { chico = false; yRef = y; }
+  $('menu').classList.toggle('chico', chico);
+}
+let l = null; // arrastrar por la barra lleva la lente bajo el dedo y elige al soltar
+barrita.addEventListener('pointerdown', e => { if (e.button || l) return; l = { id: e.pointerId, x: e.clientX, ok: false }; });
+barrita.addEventListener('pointermove', e => {
+  if (!l || e.pointerId !== l.id || (!l.ok && Math.abs(e.clientX - l.x) < 8)) return;
+  if (!l.ok) { l.ok = true; barrita.setPointerCapture(e.pointerId); $('menu').classList.add('coge'); }
+  const r = barrita.getBoundingClientRect(); l.i = lim((e.clientX - r.left) / r.width * 5 - .5, 0, 4); lente.ir(l.i, { resp: .16 }); encender(Math.round(l.i));
+});
+const sueltaMenu = e => { if (!l || e.pointerId !== l.id) return; const { ok, i } = l; l = null; $('menu').classList.remove('coge'); if (!ok) return;
+  const p = /cancel/.test(e.type) ? parte : PARTES[Math.round(i)][0]; if (p === parte) { lente.ir(cual(p)); encender(cual(p)); } else irParte(p, { amort: .82 }); };
+barrita.addEventListener('pointerup', sueltaMenu); barrita.addEventListener('pointercancel', sueltaMenu);
+ponerParte('inicio');
+function avisarSalud(d) { // un punto en Salud si algo de ese día se sale de tu rango
+  const n = VITALES.filter(k => d.rangos[k] && d.rangos[k].estado !== 'normal').length, b = botones[1], p = b.querySelector('.punto');
+  if (n && !p) b.querySelector('.ic').insertAdjacentHTML('beforeend', '<i class="punto"></i>'); else if (!n && p) p.remove();
+  if (n) b.setAttribute('aria-label', `Salud, ${n} fuera de tu rango`); else b.removeAttribute('aria-label');
+}
 
 /* ---------- Arranque ---------- */
 $('antes').innerHTML = ico(I.izq, 18, 2.6); $('despues').innerHTML = ico(I.der, 18, 2.6); $('cerrar').innerHTML = ico(I.x, 16, 2.6);
-document.querySelectorAll('.pie .fila').forEach(b => b.insertAdjacentHTML('beforeend', ico(I.der, 14)));
+document.querySelectorAll('.pie .fila').forEach(b => { b.insertAdjacentHTML('afterbegin', ico(I[b.dataset.ico], 22)); b.insertAdjacentHTML('beforeend', ico(I.der, 14)); });
 let racha = 0; for (let i = dias.length - 1; i >= 0 && dias[i].strain != null; i--) racha++;
 $('racha').innerHTML = `<span style="color:#ff7a2f">${ico(I.fuego, 19, 1.5)}</span><span class="n">${racha}${racha === dias.length ? '+' : ''}</span>`; $('racha').title = 'Días seguidos con datos';
 const cuando = `<span class="n">${uf === HOY ? uh : dt.corta(uf)}</span>`;
 $('sinc').innerHTML = RED ? `<button class="press" id="ya" aria-label="Actualizar. Última vez: ${dt.larga(uf)}, ${uh}">${cuando}${ico(I.refresca, 19, 2)}</button>` : cuando + ico(I.reloj, 20, 1.8); $('sinc').title = `Actualizado ${D.actualizado}`;
-ancho = cinta.clientWidth; rotular(); colocar(sel); vecinos();
+ancho = app.clientWidth; rotular(); colocar(sel); vecinos();
 
 /* ---------- Conexión con el Mac, solo desde el móvil ---------- */
 let quita = 0;
@@ -666,7 +721,7 @@ async function pedir(ruta, cuerpo) {
 }
 function recargar() { // trae los datos nuevos y te deja en el mismo día, a la misma altura y con la misma ficha
   const h = /^(ir|editar)$/.test(abierta) ? null : abierta;
-  try { sessionStorage.setItem(PRE + 'sitio', JSON.stringify({ hoy: HOY, f: dias[sel].fecha, y: scrollY, h, hy: h ? $('cont').scrollTop : 0, v: notas(dias[sel]) })); } catch {}
+  try { sessionStorage.setItem(PRE + 'sitio', JSON.stringify({ hoy: HOY, f: dias[sel].fecha, p: parte, y: scrollY, h, hy: h ? $('cont').scrollTop : 0, v: notas(dias[sel]) })); } catch {}
   location.replace(location.pathname);
 }
 let ocupado = false, callado = true;
@@ -675,7 +730,7 @@ async function actualizar(auto) { // `auto`: al abrir; el Mac decide si los dato
   try { const r = await pedir('/actualizar', { auto });
     if (r.error) aviso(r.error);
     else if (!(r.cambio ?? r.actualizado !== D.actualizado)) callado || aviso('Ya estás al día.');
-    else if (callado && (abierta || scrollY > 60 || pos.vivo || g)) aviso('Hay datos nuevos. Toca para verlos.', recargar); // no te cambia nada mientras lees
+    else if (callado && (abierta || parte !== 'inicio' || scrollY > 60 || pos.vivo || g)) aviso('Hay datos nuevos. Toca para verlos.', recargar); // no te cambia nada mientras lees
     else return recargar();
     conexion(true);
   } catch { conexion(false); callado || aviso(NUBE ? 'Sin conexión. Ves los últimos datos guardados.' : 'El Mac no responde. ¿Está encendido y en la misma Wi‑Fi?'); }
@@ -715,10 +770,10 @@ function portada() { // iOS la guarda al añadir el icono; tiene que medir justo
   const l = document.createElement('link'); l.rel = 'apple-touch-startup-image'; l.href = c.toDataURL('image/png'); document.head.append(l);
 }
 if (RED && navigator.standalone === false) (window.requestIdleCallback || setTimeout)(portada);
-if (NUBE) $('irConex').style.display = '';
+if (NUBE) $('irConex').hidden = false;
 if (RED) { $('ya').onclick = () => actualizar(false); llevarDiario(); actualizar(true); }
 
-if (sitio) { scrollTo(0, sitio.y); if (sitio.h) { abrir(sitio.h); alt.fijar(0); $('cont').scrollTop = sitio.hy; } }
+if (sitio) { if (cual(sitio.p) > 0) { ponerParte(sitio.p); lente.fijar(cual(sitio.p)); } scrollTo(0, sitio.y); yRef = scrollY; if (sitio.h && (sitio.h in FICHA || /^met:/.test(sitio.h))) { abrir(sitio.h); alt.fijar(0); $('cont').scrollTop = sitio.hy; } }
 alBajar();
 if (!calma.matches) { // los anillos se llenan al abrir; tras actualizar, van de la nota anterior a la nueva
   const de = sitio ? sitio.v : [0, 0, 0], a = notas(dias[sel]), tope = [100, 100, 21];
