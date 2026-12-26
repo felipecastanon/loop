@@ -1,6 +1,6 @@
 {
- "name": "Sports Hub",
- "short_name": "Sports Hub",
+ "name": "Loop",
+ "short_name": "Loop",
  "start_url": "./",
  "scope": "./",
  "display": "standalone",

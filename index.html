@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es" data-v="397c5fb15f83">
+<html lang="es" data-v="626abbd76b69">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'">
@@ -9,7 +9,7 @@
 <meta name="color-scheme" content="dark">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#283339">
-<title>Sports Hub</title>
+<title>Loop</title>
 <style>
 :root {
   color-scheme: dark;
@@ -82,7 +82,18 @@ input { caret-color:var(--teal); }
 .diales { display:grid; grid-template-columns:repeat(3,minmax(0,11rem)); justify-content:center; gap:clamp(.4rem,4vw,3.4rem); padding:.6rem 0 1.5rem; }
 .dial { display:grid; grid-template-columns:100%; justify-items:center; gap:.65rem; }
 .aro { position:relative; width:min(100%,9.5rem); aspect-ratio:1; }
-.aro svg { width:100%; height:100%; overflow:visible; }
+/* Anillo: pista del mismo color, trazo que se aclara hacia la punta y punta redonda con sombra, para que se vea dónde termina al dar la vuelta entera */
+.aro > i { position:absolute; inset:0; border-radius:50%; overflow:hidden; mask:var(--banda); -webkit-mask:var(--banda); background:color-mix(in srgb,var(--c1) 26%,transparent); }
+.aro { --g:16%; --banda:radial-gradient(farthest-side,#0000 calc(100% - 2*var(--g) - .5px),#000 calc(100% - 2*var(--g) + .5px),#000 calc(100% - .7px),#0000 100%); }
+.aro > .margen { --banda:radial-gradient(farthest-side,#0000 calc(101% - 2*var(--g)),#000 calc(101% - 2*var(--g) + .7px),#000 calc(100% - 1.6px),#0000 calc(100% - .9px)); background:conic-gradient(#0000 calc(var(--o1)*1turn),color-mix(in srgb,var(--c2) 46%,transparent) 0 calc(var(--o2)*1turn - 2deg),#fff 0 calc(var(--o2)*1turn),#0000 0); }
+.aro > .lleno { --punta:color-mix(in srgb,var(--c2) var(--k),var(--c1)); background:conic-gradient(var(--c1) min(11deg,var(--f)*.5turn),var(--punta) max(var(--f)*1turn - 11deg,var(--f)*.5turn) calc(var(--f)*1turn),#0000 0); }
+.lleno::before,.lleno u { position:absolute; inset:0; }
+.lleno::before,.lleno u::before { content:""; position:absolute; top:0; left:calc(50% - var(--g)/2); width:var(--g); height:var(--g); border-radius:50%; background:var(--c1); }
+.lleno::before { inset:0 auto auto calc(50% - var(--g)/2); }
+.lleno u { transform:rotate(calc(var(--f)*1turn)); }
+.lleno u::before { background:var(--punta); box-shadow:.22rem 0 .3rem rgba(0,0,0,.42); }
+.aro.sueno { --c1:#557d9b; --c2:#a9cfe8; } .aro.strain { --c1:#006fd0; --c2:#40c2ff; }
+.aro.verde { --c1:#00b93c; --c2:#80ff33; } .aro.amarillo { --c1:#f0b400; --c2:#fff04a; } .aro.rojo { --c1:#d3002b; --c2:#ff4d58; } .aro.sin { --c1:#8b979d; }
 .aro b { position:absolute; inset:0; display:grid; place-content:center; grid-auto-flow:column; align-items:baseline; font-size:clamp(1.65rem,7.6vw,2.6rem); letter-spacing:-.01em; line-height:1; }
 .aro b small { font-size:.55em; }
 .dial .rot svg { flex:none; }
@@ -355,7 +366,7 @@ input[type=range]::-moz-range-thumb { width:1.7rem; height:1.7rem; border:0; bor
 </style>
 <link rel="apple-touch-icon" href="icono.png"><link rel="icon" href="icono.png"><link rel="manifest" href="app.webmanifest">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Sports Hub">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Loop">
 </head>
 <body>
 <div id="app" data-parte="inicio">
@@ -393,7 +404,7 @@ input[type=range]::-moz-range-thumb { width:1.7rem; height:1.7rem; border:0; bor
 </section>
 <section id="puerta" hidden><main>
   <img src="icono.png" width="84" height="84" alt="">
-  <h1>Sports Hub</h1>
+  <h1>Loop</h1>
   <ol>
     <li id="pinicio">En el iPhone, toca Compartir y <b>Agregar a Inicio</b>. Sigue desde el icono.</li>
     <li><a id="pcrea" target="_blank" rel="noopener noreferrer">Crea tu llave en GitHub</a>. En <b>Repository access</b> elige solo <b>sports-hub-privado</b>, y abajo pulsa <b>Generate token</b>.</li>

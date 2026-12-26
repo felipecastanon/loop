@@ -1,5 +1,5 @@
 'use strict';
-if (document.documentElement.dataset.v !== '397c5fb15f83') {
+if (document.documentElement.dataset.v !== '626abbd76b69') {
   let n = 6; try { n = +sessionStorage.getItem('sh-v') || 0; sessionStorage.setItem('sh-v', n + 1); } catch {}
   if (n < 6) setTimeout(() => location.reload(), 300 + 500 * n);
   else document.getElementById('app').innerHTML = '<p style="padding:6rem 1.4rem;text-align:center">Hay una versión nueva. Cierra la app y vuelve a abrirla.</p>';
@@ -110,16 +110,15 @@ function rastro() { // velocidad del dedo en los últimos 100 ms, en px/s
 }
 
 /* ---------- Piezas ---------- */
-const CIR = 2 * Math.PI * 44;
-function aro(frac, color, txt, suf = '', obj) {
-  const arco = (a, b, st) => `<circle cx="50" cy="50" r="44" fill="none" transform="rotate(${-90 + 360 * a} 50 50)" stroke-dasharray="${CIR * (b - a)} ${CIR}" ${st}/>`;
-  return `<span class="aro"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44" fill="none" stroke="var(--pista)" stroke-width="6"/>${
-    obj ? arco(obj[0] / 21, obj[1] / 21, 'stroke="rgba(255,255,255,.34)" stroke-width="6"') + arco(obj[1] / 21 - .004, obj[1] / 21 + .004, 'stroke="#fff" stroke-width="6"') : ''}${
-    frac > 0 ? arco(0, Math.min(frac, 1), `class="arco" data-f="${Math.min(frac, 1)}" stroke="${color}" stroke-width="6" stroke-linecap="round"`) : ''}</svg><b class="n"><span class="cifra">${txt}</span>${suf && txt !== '–' ? `<small>${suf}</small>` : ''}</b></span>`;
+const vuelta = f => [lim(f, 0, 1).toFixed(4), lim((f - .06) * 526, 0, 100).toFixed(1) + '%']; // cuánto se llena y cuánto se aclara la punta: un trazo muy corto no llega a cambiar de tono
+const llenar = (a, f) => vuelta(f).forEach((v, i) => a.style.setProperty(i ? '--k' : '--f', v));
+function aro(frac, tono, txt, suf = '', obj) {
+  const f = lim(frac, 0, 1), [v, k] = vuelta(f);
+  return `<span class="aro ${tono}" style="--f:${v};--k:${k}"><i></i>${obj ? `<i class="margen" style="--o1:${obj[0] / 21};--o2:${obj[1] / 21}"></i>` : ''}${f ? '<i class="lleno"><u></u></i>' : ''}<b class="n"><span class="cifra">${txt}</span>${suf && txt !== '–' ? `<small>${suf}</small>` : ''}</b></span>`;
 }
-const aroSueno = d => aro((d.sueno_rend || 0) / 100, 'var(--sueno)', num(d.sueno_rend), '%');
-const aroRec = d => aro((d.recovery || 0) / 100, d.zona ? ZONA[d.zona].c : '', num(d.recovery), '%');
-const aroStrain = d => aro((d.strain || 0) / 21, 'var(--strain)', num(d.strain, 1), '', d.zona && ZONA[d.zona].obj);
+const aroSueno = d => aro((d.sueno_rend || 0) / 100, 'sueno', num(d.sueno_rend), '%');
+const aroRec = d => aro((d.recovery || 0) / 100, d.zona ? d.zona : 'sin', num(d.recovery), '%');
+const aroStrain = d => aro((d.strain || 0) / 21, 'strain', num(d.strain, 1), '', d.zona && ZONA[d.zona].obj);
 const centro = (d, k) => d.rangos[k] ? (d.rangos[k].lo + d.rangos[k].hi) / 2 : null;
 const hora = s => s ? s.slice(11) : '–';
 const seg = (id, ops, en) => `<div class="seg" role="group" data-seg="${id}" style="--de:${ops.length};--en:${en}"><i></i>${ops.map((o, i) => `<button aria-pressed="${i === en}" data-i="${i}">${o}</button>`).join('')}</div>`;
@@ -227,7 +226,7 @@ function rotular() {
   $('fecha').innerHTML = `<span>${f === HOY ? 'Hoy' : f === AYER ? 'Ayer' : dt.pildora(f).replace(/[,.]/g, '')}</span>${ico(I.abajo, 12, 3)}`; // la flecha avisa de que se abre
   $('fecha').setAttribute('aria-label', `${dt.larga(f)}. Abrir calendario y buscador`); $('voz').textContent = dt.larga(f);
   $('antes').disabled = !sel; $('despues').disabled = sel === dias.length - 1;
-  const d = dias[sel], m = (f, c, t) => `<span><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke-width="4" aria-hidden="true"><circle cx="10" cy="10" r="8" stroke="rgba(255,255,255,.2)"/><circle cx="10" cy="10" r="8" stroke="${c}" transform="rotate(-90 10 10)" stroke-dasharray="${50.27 * lim(f || 0, 0, 1)} 51"/></svg>${t}</span>`;
+  const d = dias[sel], m = (f, c, t) => `<span><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke-width="4" aria-hidden="true"><circle cx="10" cy="10" r="8" style="stroke:${c === 'none' ? 'var(--pista)' : `color-mix(in srgb,${c} 28%,transparent)`}"/><circle cx="10" cy="10" r="8" stroke="${c}" transform="rotate(-90 10 10)" stroke-dasharray="${50.27 * lim(f || 0, 0, 1)} 51"/></svg>${t}</span>`;
   $('mini').innerHTML = m(d.sueno_rend / 100, 'var(--sueno)', num(d.sueno_rend)) + m(d.recovery / 100, d.zona ? ZONA[d.zona].c : 'none', num(d.recovery)) + m(d.strain / 21, 'var(--strain)', num(d.strain, 1));
   $('mini').setAttribute('aria-label', `Sueño ${num(d.sueno_rend)}, recuperación ${num(d.recovery)}, strain ${num(d.strain, 1)}. Volver arriba`); avisarSalud(d);
 }
@@ -404,7 +403,8 @@ function tarjetaHoy(d, vivo, t, ps) {
   return `<div class="hoyc"><button class="carta resumen press" data-abrir="recovery"><div><h3>${t}</h3>${
     a ? `<p class="sobre">Puntos sobre un día tuyo normal (${d.normal})</p><div class="puntos">${a.map(([k, v]) => `<span>${SENAL[k][0]} <b class="n" style="--c:${tono(v)}">${pts(v)}</b></span>`).join('')}</div>` : `<p>${ps[0]}</p>`}${ps[1] ? `<p>${ps[1]}</p>` : ''}</div>${vivo ? planDe(d) : ''}</button></div>`;
 }
-let sim = 0;
+const CARGA = .93; // velocidad con que se llenan los anillos: llenos en 1,1 s, como los de Apple
+let sim = 0, heroe = null;
 const simularSi = d => { if (d.fecha === HOY && $('simr')) { $('simr').value = 0; simular(); } };
 const simulador = d => !RITMO.length || d.carga == null ? '' : `<section class="sim"><h3 class="rot">¿Y si entreno ahora?</h3>${RITMO.length > 1 ? seg('dep', RITMO.map(x => x.t), Math.min(sim, RITMO.length - 1)) : `<p class="sub" style="min-height:0">${RITMO[0].t}</p>`}<output class="n" id="simn"></output><input type="range" id="simr" min="0" max="180" step="5" value="45" aria-label="Minutos de entrenamiento"><p class="sub" id="simt"></p></section>`;
 function simular(i = sim) { // el anillo de arriba sigue al dedo
@@ -415,7 +415,7 @@ function simular(i = sim) { // el anillo de arriba sigue al dedo
   const mas = Math.round(extra(s) - extra(d.strain));
   $('simt').innerHTML = `Acabarías en <b style="color:var(--tinta)">${num(s, 1)}</b>${z ? s > z.obj[1] ? ', por encima de tu margen' : s >= z.obj[0] ? ', dentro de tu margen' : ', aún por debajo de tu margen' : ''}.${mas > 0 ? ` Esta noche necesitarías ${mas} min más de sueño.` : ''}`;
   const h = $('cont').querySelector('.heroe .aro'); h.querySelector('.cifra').textContent = num(m ? s : d.strain, 1);
-  const f = h.querySelector('.arco'); f && f.setAttribute('stroke-dasharray', `${CIR * (m ? s : d.strain) / 21} ${CIR}`);
+  heroe && heroe.parar(); llenar(h, (m ? s : d.strain) / 21);
 }
 
 /* ---------- Calidad de la noche: las cuatro partes que mira Whoop ---------- */
@@ -539,7 +539,7 @@ function calendario() {
   const meses = {}; dias.forEach((d, i) => { (meses[d.fecha.slice(0, 7)] ||= []).push(i); });
   return Object.entries(meses).reverse().map(([m, is]) => { const [a, b] = m.split('-').map(Number), n = new Date(a, b, 0).getDate(), hueco = (new Date(a, b - 1, 1).getDay() + 6) % 7, por = Object.fromEntries(is.map(i => [+dias[i].fecha.slice(8), i]));
     return `<section><h3 class="rot">${new Intl.DateTimeFormat('es', { month: 'long', year: 'numeric' }).format(new Date(a, b - 1, 1))}</h3><div class="mes">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<span class="d">${x}</span>`).join('')}${hueco ? `<span style="grid-column:span ${hueco}"></span>` : ''}${Array.from({ length: n }, (_, j) => { const i = por[j + 1], d = dias[i]; if (!d) return `<span>${j + 1}</span>`;
-      return `<button data-dia-ir="${i}" ${i === sel ? 'aria-current="date"' : ''} aria-label="${dt.larga(d.fecha)}${d.recovery == null ? '' : `, recuperación ${d.recovery} %`}"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17.500" fill="none" stroke="var(--pista)" stroke-width="3"/>${d.recovery == null ? '' : `<circle cx="20" cy="20" r="17.500" fill="none" stroke="${ZONA[d.zona].c}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${1.0996 * d.recovery} 200" transform="rotate(-90 20 20)"/>`}</svg><span class="n">${j + 1}</span></button>`; }).join('')}</div></section>`; }).join('');
+      return `<button data-dia-ir="${i}" ${i === sel ? 'aria-current="date"' : ''} aria-label="${dt.larga(d.fecha)}${d.recovery == null ? '' : `, recuperación ${d.recovery} %`}"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17.250" fill="none" style="stroke:${d.recovery == null ? 'var(--pista)' : `color-mix(in srgb,${ZONA[d.zona].c} 24%,transparent)`}" stroke-width="4.500"/>${d.recovery == null ? '' : `<circle cx="20" cy="20" r="17.250" fill="none" stroke="${ZONA[d.zona].c}" stroke-width="4.500" stroke-linecap="round" stroke-dasharray="${1.0838 * d.recovery} 200" transform="rotate(-90 20 20)"/>`}</svg><span class="n">${j + 1}</span></button>`; }).join('')}</div></section>`; }).join('');
 }
 
 Object.assign(FICHA, {
@@ -601,7 +601,7 @@ function abrir(tipo, boton) {
   hoja.style.visibility = velo.style.visibility = 'visible'; hoja.style.pointerEvents = velo.style.pointerEvents = '';
   rellenar(tipo); $('cont').scrollTop = 0;
   app.style.transformOrigin = `50% ${scrollY}px`; app.inert = $('menu').inert = true; document.documentElement.style.overflow = 'hidden';
-  if (nueva) alt.fijar(H);
+  if (nueva) { alt.fijar(H); const r = $('cont').querySelector('.heroe .aro'), f = r && +r.style.getPropertyValue('--f'); heroe = null; if (f && !calma.matches) { heroe = muelle(0, t => llenar(r, f * t)); heroe.eps = .002; heroe.fijar(0); heroe.ir(1, { resp: CARGA }); } }
   if (!hoja.contains(document.activeElement)) hoja.focus({ preventScroll: true });
   if (!$('toast').dataset.accion) $('toast').classList.remove('ve');
   if (!vigia && window.CloseWatcher) { vigia = new CloseWatcher(); vigia.onclose = () => { vigia = null; cerrar(); }; } // «atrás» en Android
@@ -758,9 +758,11 @@ const finTiron = e => {
 };
 app.addEventListener('touchend', finTiron); app.addEventListener('touchcancel', finTiron);
 async function llevarDiario() { if (!RED) return; try { if (unir(await pedir('/diario', paquete())) && !document.activeElement.closest('[data-nueva]')) rehacer(); } catch {} } // si falla, sigue guardado aquí y se reintenta al volver
+let fuera = Date.now();
 document.addEventListener('visibilitychange', async () => {
-  if (document.hidden) return; letra();
+  if (document.hidden) { fuera = Date.now(); return; } letra();
   if (iso(new Date()) !== HOY) { if (!RED || NUBE || await fetch('/estado').then(r => r.ok, () => false)) location.reload(); return; }
+  if (Date.now() - fuera > 3e5 && !abierta && parte === 'inicio') cargar();
   llevarDiario(); actualizar(true);
 });
 function portada() { // iOS la guarda al añadir el icono; tiene que medir justo lo que la pantalla
@@ -775,9 +777,14 @@ if (RED) { $('ya').onclick = () => actualizar(false); llevarDiario(); actualizar
 
 if (sitio) { if (cual(sitio.p) > 0) { ponerParte(sitio.p); lente.fijar(cual(sitio.p)); } scrollTo(0, sitio.y); yRef = scrollY; if (sitio.h && (sitio.h in FICHA || /^met:/.test(sitio.h))) { abrir(sitio.h); alt.fijar(0); $('cont').scrollTop = sitio.hy; } }
 alBajar();
-if (!calma.matches) { // los anillos se llenan al abrir; tras actualizar, van de la nota anterior a la nueva
-  const de = sitio ? sitio.v : [0, 0, 0], a = notas(dias[sel]), tope = [100, 100, 21];
-  const an = [...pags.get(sel).querySelectorAll('.dial')].map((b, i) => ({ arco: b.querySelector('.arco'), c: b.querySelector('.cifra'), de: de[i] || 0, a: a[i], t: tope[i], d: i === 2 ? 1 : 0 })).filter(x => x.a != null && x.a !== x.de);
-  const m = muelle(0, t => an.forEach(x => { const v = x.de + (x.a - x.de) * t; x.arco && x.arco.setAttribute('stroke-dasharray', `${CIR * lim(v / x.t, 0, 1)} ${CIR}`); x.c.textContent = num(t > .995 ? x.a : v, x.d); }));
-  if (an.length) { m.eps = .002; m.fijar(0); m.ir(1, { resp: .8 }); }
+// Los tres anillos se cargan a la vez, como los de Apple, al abrir la app o al volver tras un rato; con datos nuevos, van de la nota anterior a la nueva
+function cargar(de = [0, 0, 0]) {
+  if (calma.matches) return;
+  const a = notas(dias[sel]);
+  [...pags.get(sel).querySelectorAll('.dial .aro')].forEach((r, i) => {
+    const x = de[i] || 0, y = a[i]; if (y == null || x === y) return;
+    const c = r.querySelector('.cifra'), m = muelle(0, t => { const v = x + (y - x) * t; llenar(r, v / [100, 100, 21][i]); c.textContent = num(t > .995 ? y : v, i === 2 ? 1 : 0); });
+    m.eps = .002; m.fijar(0); setTimeout(() => m.ir(1, { resp: CARGA }), 120);
+  });
 }
+cargar(sitio ? sitio.v : undefined);

@@ -1,5 +1,5 @@
 'use strict';
-/* Sports Hub en github.io. Esta página es pública y no lleva ningún dato. Con tu llave, guardada
+/* Loop en github.io. Esta página es pública y no lleva ningún dato. Con tu llave, guardada
    solo en este teléfono, pide los datos a tu repositorio privado y arranca la app (app.js). */
 window.SH = (() => {
   const API = document.querySelector('meta[name=datos]').content, REPO = API.split('/').pop(), RAMA = 'datos';
@@ -88,7 +88,7 @@ window.SH = (() => {
   }
 
   $('pform').onsubmit = e => { e.preventDefault(); entrar($('pllave').value); };
-  $('pcrea').href = `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams({ name: 'Sports Hub', description: 'Abrir Sports Hub en mi teléfono', target_name: API.split('/').at(-2), expires_in: 365, contents: 'write' })}`;
+  $('pcrea').href = `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams({ name: 'Loop', description: 'Abrir Loop en mi teléfono', target_name: API.split('/').at(-2), expires_in: 365, contents: 'write' })}`;
   if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) $('pinicio').hidden = true;
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (ls.lee(LLAVE) && ls.lee(PANEL)) arrancar();

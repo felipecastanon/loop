@@ -1,5 +1,5 @@
 /* Guarda la pantalla de la app, nunca tus datos, para que abra al instante y sin conexión. */
-const V = '397c5fb15f83', ARCHIVOS = ['./', 'nube.js', 'app.js', 'app.webmanifest', 'icono.png', 'icono-512.png'];
+const V = '626abbd76b69', ARCHIVOS = ['./', 'nube.js', 'app.js', 'app.webmanifest', 'icono.png', 'icono-512.png'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(guardar()); });
 async function guardar() { // si el servidor aún mezcla dos versiones, no se guarda ninguna y se prueba otra vez al volver
   const c = await caches.open(V); await c.addAll(ARCHIVOS.map(u => new Request(u, { cache: 'reload' })));
