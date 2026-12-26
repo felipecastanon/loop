@@ -1,5 +1,5 @@
 'use strict';
-if (document.documentElement.dataset.v !== '626abbd76b69') {
+if (document.documentElement.dataset.v !== 'c56492d76eba') {
   let n = 6; try { n = +sessionStorage.getItem('sh-v') || 0; sessionStorage.setItem('sh-v', n + 1); } catch {}
   if (n < 6) setTimeout(() => location.reload(), 300 + 500 * n);
   else document.getElementById('app').innerHTML = '<p style="padding:6rem 1.4rem;text-align:center">Hay una versión nueva. Cierra la app y vuelve a abrirla.</p>';
