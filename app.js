@@ -1,5 +1,5 @@
 'use strict';
-if (document.documentElement.dataset.v !== '1643b23998ce') {
+if (document.documentElement.dataset.v !== '9bca46d01f83') {
   let n = 6; try { n = +sessionStorage.getItem('sh-v') || 0; sessionStorage.setItem('sh-v', n + 1); } catch {}
   if (n < 6) setTimeout(() => location.reload(), 300 + 500 * n);
   else document.getElementById('app').innerHTML = '<p style="padding:6rem 1.4rem;text-align:center">Hay una versión nueva. Cierra la app y vuelve a abrirla.</p>';
@@ -766,13 +766,6 @@ document.addEventListener('visibilitychange', async () => {
   if (Date.now() - fuera > 3e5 && !abierta && parte === 'inicio') cargar();
   llevarDiario(); actualizar(true);
 });
-function portada() { // iOS la guarda al añadir el icono; tiene que medir justo lo que la pantalla
-  const c = document.createElement('canvas'), k = devicePixelRatio, w = c.width = Math.min(screen.width, screen.height) * k, h = c.height = Math.max(screen.width, screen.height) * k, x = c.getContext('2d'), f = x.createLinearGradient(0, 0, 0, 544 * k);
-  f.addColorStop(0, '#283339'); f.addColorStop(1, '#101518'); x.fillStyle = f; x.fillRect(0, 0, w, h); x.lineCap = 'round';
-  [[.8, '#16ec06', 40], [.62, '#0093e7', 28.5], [.7, '#7ba1bb', 17]].forEach(([p, col, r]) => [[1, 'rgba(255,255,255,.14)'], [p, col]].forEach(([q, t]) => { x.beginPath(); x.strokeStyle = t; x.lineWidth = 7.5 * k; x.arc(w / 2, h / 2, r * k * 1.1, -Math.PI / 2, -Math.PI / 2 + q * 2 * Math.PI); x.stroke(); }));
-  const l = document.createElement('link'); l.rel = 'apple-touch-startup-image'; l.href = c.toDataURL('image/png'); document.head.append(l);
-}
-if (RED && navigator.standalone === false) (window.requestIdleCallback || setTimeout)(portada);
 if (NUBE) $('irConex').hidden = false;
 if (RED) { $('ya').onclick = () => actualizar(false); llevarDiario(); actualizar(true); }
 

@@ -90,6 +90,18 @@ window.SH = (() => {
   $('pform').onsubmit = e => { e.preventDefault(); entrar($('pllave').value); };
   $('pcrea').href = `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams({ name: 'Loop', description: 'Abrir Loop en mi teléfono', target_name: API.split('/').at(-2), expires_in: 365, contents: 'write' })}`;
   if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) $('pinicio').hidden = true;
+  function portada() { // la pantalla de carga: la misma «l» del ícono (TRAZO, en movil.py). iOS la guarda al agregar el ícono y tiene que medir justo lo que la pantalla
+    const T = [128, 336, 256, 292, 350, 198, 342, 122, 336, 64, 262, 72, 236, 148, 210, 226, 196, 326, 222, 386, 246, 438, 322, 428, 378, 366], c = document.createElement('canvas'), m = document.createElement('canvas');
+    const d = devicePixelRatio, w = c.width = Math.min(screen.width, screen.height) * d, h = c.height = Math.max(screen.width, screen.height) * d, x = c.getContext('2d'), f = x.createLinearGradient(0, 0, 0, h);
+    f.addColorStop(0, '#1c4fd0'); f.addColorStop(1, '#04091c'); x.fillStyle = f; x.fillRect(0, 0, w, h);
+    const e = Math.round(w * .46), k = e / 512, y = m.getContext('2d'), P = []; m.width = m.height = e; let l = 0;
+    for (let i = 0; i < 24; i += 6) for (let j = 0; j < 400; j++) { const t = j / 400, u = 1 - t, q = o => u ** 3 * T[i + o] + 3 * u * u * t * T[i + 2 + o] + 3 * u * t * t * T[i + 4 + o] + t ** 3 * T[i + 6 + o], a = q(0), b = q(1), z = P.at(-1); if (z) l += Math.hypot(a - z[0], b - z[1]); P.push([a, b, l]); }
+    const pluma = (de, a, mas = 0) => { y.beginPath(); for (const [px, py, s] of P) { const t = s / l, r = k * (8 + 27 * t ** 1.35 + mas); if (t >= de && t <= a) { y.moveTo(px * k + r, py * k); y.arc(px * k, py * k, r, 0, 7); } } y.fill(); };
+    y.fillStyle = '#fff'; pluma(0, 1); y.globalCompositeOperation = 'destination-out'; pluma(.56, .72, 9); y.globalCompositeOperation = 'source-over'; pluma(.53, 1);
+    x.drawImage(m, Math.round((w - e) / 2), Math.round((h - e) / 2));
+    const n = document.createElement('link'); n.rel = 'apple-touch-startup-image'; n.href = c.toDataURL('image/png'); document.head.append(n);
+  }
+  if (navigator.standalone === false) (window.requestIdleCallback || setTimeout)(portada);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (ls.lee(LLAVE) && ls.lee(PANEL)) arrancar();
   else { let m = ''; try { m = sessionStorage.getItem('sh-motivo') || ''; sessionStorage.removeItem('sh-motivo'); } catch {} puerta(m); }
