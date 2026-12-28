@@ -1,5 +1,5 @@
 'use strict';
-if (document.documentElement.dataset.v !== '144e10df15db') {
+if (document.documentElement.dataset.v !== '1643b23998ce') {
   let n = 6; try { n = +sessionStorage.getItem('sh-v') || 0; sessionStorage.setItem('sh-v', n + 1); } catch {}
   if (n < 6) setTimeout(() => location.reload(), 300 + 500 * n);
   else document.getElementById('app').innerHTML = '<p style="padding:6rem 1.4rem;text-align:center">Hay una versión nueva. Cierra la app y vuelve a abrirla.</p>';
@@ -204,8 +204,9 @@ function pagina(i) {
 const cinta = $('dias'), pags = new Map();
 let sel = Math.max(0, dias.findLastIndex(d => d.recovery != null || d.sueno_h != null)), ancho = 1;
 if (dias[dias.length - 1].fecha === HOY && new Date().getHours() >= 12) sel = dias.length - 1;
+const ULTIMO = sel; // el día que toca enseñar al abrir
 let sitio = null; try { sitio = JSON.parse(sessionStorage.getItem(PRE + 'sitio')); sessionStorage.removeItem(PRE + 'sitio'); } catch {} // dónde estabas antes de actualizar
-if (sitio && sitio.hoy === HOY && dias.some(d => d.fecha === sitio.f)) sel = dias.findIndex(d => d.fecha === sitio.f); else sitio = null;
+if (sitio && sitio.hoy === HOY && !(sitio.ult && sitio.f !== dias[ULTIMO].fecha) && dias.some(d => d.fecha === sitio.f)) sel = dias.findIndex(d => d.fecha === sitio.f); else sitio = null;
 const notas = d => [d.sueno_rend, d.recovery, d.strain];
 const pos = muelle(sel, p => { colocar(p); });
 pos.eps = .0005;
@@ -721,7 +722,7 @@ async function pedir(ruta, cuerpo) {
 }
 function recargar() { // trae los datos nuevos y te deja en el mismo día, a la misma altura y con la misma ficha
   const h = /^(ir|editar)$/.test(abierta) ? null : abierta;
-  try { sessionStorage.setItem(PRE + 'sitio', JSON.stringify({ hoy: HOY, f: dias[sel].fecha, p: parte, y: scrollY, h, hy: h ? $('cont').scrollTop : 0, v: notas(dias[sel]) })); } catch {}
+  try { sessionStorage.setItem(PRE + 'sitio', JSON.stringify({ hoy: HOY, f: dias[sel].fecha, ult: sel === ULTIMO, p: parte, y: scrollY, h, hy: h ? $('cont').scrollTop : 0, v: notas(dias[sel]) })); } catch {}
   location.replace(location.pathname);
 }
 let ocupado = false, callado = true;
