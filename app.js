@@ -1,5 +1,5 @@
 'use strict';
-if (document.documentElement.dataset.v !== '9bca46d01f83') {
+if (document.documentElement.dataset.v !== '75744122256d') {
   let n = 6; try { n = +sessionStorage.getItem('sh-v') || 0; sessionStorage.setItem('sh-v', n + 1); } catch {}
   if (n < 6) setTimeout(() => location.reload(), 300 + 500 * n);
   else document.getElementById('app').innerHTML = '<p style="padding:6rem 1.4rem;text-align:center">Hay una versión nueva. Cierra la app y vuelve a abrirla.</p>';
@@ -114,10 +114,13 @@ const vuelta = f => [lim(f, 0, 1).toFixed(4), lim((f - .06) * 526, 0, 100).toFix
 const llenar = (a, f) => vuelta(f).forEach((v, i) => a.style.setProperty(i ? '--k' : '--f', v));
 function aro(frac, tono, txt, suf = '', obj) {
   const f = lim(frac, 0, 1), [v, k] = vuelta(f);
-  return `<span class="aro ${tono}" style="--f:${v};--k:${k}"><i></i>${obj ? `<i class="margen" style="--o1:${obj[0] / 21};--o2:${obj[1] / 21}"></i>` : ''}${f ? '<i class="lleno"><u></u></i>' : ''}<b class="n"><span class="cifra">${txt}</span>${suf && txt !== '–' ? `<small>${suf}</small>` : ''}</b></span>`;
+  return `<span class="aro ${tono}" style="--f:${v};--k:${k}"><i></i>${obj ? `<i class="margen" style="--o1:${obj[0] / 21};--o2:${obj[1] / 21}"></i>` : ''}${f ? '<i class="lleno"><u></u></i>' : ''}${txt == null ? '' : `<b class="n"><span class="cifra">${txt}</span>${suf && txt !== '–' ? `<small>${suf}</small>` : ''}</b>`}</span>`;
 }
 const aroSueno = d => aro((d.sueno_rend || 0) / 100, 'sueno', num(d.sueno_rend), '%');
 const aroRec = d => aro((d.recovery || 0) / 100, d.zona ? d.zona : 'sin', num(d.recovery), '%');
+const TRIO = [d => aro((d.sueno_rend || 0) / 100, 'sueno'), d => aro((d.recovery || 0) / 100, d.zona || 'sin'), d => aro((d.strain || 0) / 21, 'strain', null, '', d.zona && ZONA[d.zona].obj)]; // en el orden de notas()
+const dato = (k, n, v, suf, c, i = '') => `<button class="dato press" data-abrir="${k}" data-i="${i}"><b class="n" style="--c:${c}"><span class="cifra">${v}</span>${suf && v !== '–' ? `<small>${suf}</small>` : ''}${ico(I.der, 11, 3)}</b><span class="rot">${n}</span></button>`;
+const trio = d => `<div class="diales"><div class="datos">${dato('recovery', 'Recuperación', num(d.recovery), '%', d.zona ? ZONA[d.zona].c : 'var(--tinta)', 1)}${dato('met:hrv', 'HRV', num(d.hrv), 'ms', 'var(--tinta)')}</div><button class="trio press" data-abrir="recovery" tabindex="-1" aria-hidden="true">${TRIO.map(f => f(d)).join('')}</button><div class="datos">${dato('strain', 'Strain', num(d.strain, 1), '', '#40b0f7', 2)}${dato('sueno', 'Sueño', num(d.sueno_rend), '%', '#a9cfe8', 0)}</div></div>`;
 const aroStrain = d => aro((d.strain || 0) / 21, 'strain', num(d.strain, 1), '', d.zona && ZONA[d.zona].obj);
 const centro = (d, k) => d.rangos[k] ? (d.rangos[k].lo + d.rangos[k].hi) / 2 : null;
 const hora = s => s ? s.slice(11) : '–';
@@ -183,7 +186,7 @@ function pagina(i) {
     return `<button class="act press" data-abrir="strain" aria-label="${esc(a.nombre)}: strain ${num(a.strain, 1)}${a.hora ? `, a las ${a.hora}, ${num(a.min)} minutos` : ''}"><span class="placa n" style="--c:#0077bd">${ico(iconoAct(a.tipo || ''))}${num(a.strain, 1)}</span><span class="rot">${esc(a.nombre)}</span><span class="horas n">${a.hora || '–'}<br>${a.hora ? reloj(h * 60 + m + a.min) : ''}</span></button>`; }).join('');
   const parte = (p, h) => `<div class="parte" data-p="${p}">${h}</div>`, esta = vivo || (d.fecha === AYER && i === dias.length - 1 && new Date().getHours() < 5) ? noche(d) : '';
   el.innerHTML = parte('inicio', `<h1 class="solo">Inicio</h1>
-    <div class="diales">${[['sueno', 'Sueño', aroSueno(d)], ['recovery', 'Recuperación', aroRec(d)], ['strain', 'Strain', aroStrain(d)]].map(([k, n, a]) => `<button class="dial press" data-abrir="${k}">${a}<span class="rot">${n}${ico(I.der, 11, 3)}</span></button>`).join('')}</div>
+    ${trio(d)}
     <div>${av.map(a => `<div class="aviso">${a}</div>`).join('')}</div>
     ${tarjetaHoy(d, vivo, t, ps)}
     <div class="rejilla"><div class="carta"><h2 class="rot">Actividades</h2><div class="acts">${filaSueno + acts || '<p class="sub">Nada registrado este día.</p>'}</div></div>${esta}</div>`)
@@ -401,7 +404,7 @@ function planDe(d) {
 }
 function tarjetaHoy(d, vivo, t, ps) {
   const a = d.aportes && Object.entries(d.aportes).filter(x => x[1]).sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]));
-  return `<div class="hoyc"><button class="carta resumen press" data-abrir="recovery"><div><h3>${t}</h3>${
+  return `<div class="hoyc"><button class="carta resumen press" data-abrir="recovery"><div><h3>${d.zona ? `<i style="--c:${ZONA[d.zona].c}"></i>` : ''}${t}</h3>${
     a ? `<p class="sobre">Puntos sobre un día tuyo normal (${d.normal})</p><div class="puntos">${a.map(([k, v]) => `<span>${SENAL[k][0]} <b class="n" style="--c:${tono(v)}">${pts(v)}</b></span>`).join('')}</div>` : `<p>${ps[0]}</p>`}${ps[1] ? `<p>${ps[1]}</p>` : ''}</div>${vivo ? planDe(d) : ''}</button></div>`;
 }
 const CARGA = .93; // velocidad con que se llenan los anillos: llenos en 1,1 s, como los de Apple
@@ -775,9 +778,9 @@ alBajar();
 function cargar(de = [0, 0, 0]) {
   if (calma.matches) return;
   const a = notas(dias[sel]);
-  [...pags.get(sel).querySelectorAll('.dial .aro')].forEach((r, i) => {
+  [...pags.get(sel).querySelectorAll('.trio .aro')].forEach((r, i) => {
     const x = de[i] || 0, y = a[i]; if (y == null || x === y) return;
-    const c = r.querySelector('.cifra'), m = muelle(0, t => { const v = x + (y - x) * t; llenar(r, v / [100, 100, 21][i]); c.textContent = num(t > .995 ? y : v, i === 2 ? 1 : 0); });
+    const c = pags.get(sel).querySelector(`[data-i="${i}"] .cifra`), m = muelle(0, t => { const v = x + (y - x) * t; llenar(r, v / [100, 100, 21][i]); c.textContent = num(t > .995 ? y : v, i === 2 ? 1 : 0); });
     m.eps = .002; m.fijar(0); setTimeout(() => m.ir(1, { resp: CARGA }), 120);
   });
 }
