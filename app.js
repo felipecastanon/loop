@@ -1,5 +1,5 @@
 'use strict';
-if (document.documentElement.dataset.v !== 'f3b221c78937') {
+if (document.documentElement.dataset.v !== 'ef35edb45cab') {
   let n = 6; try { n = +sessionStorage.getItem('sh-v') || 0; sessionStorage.setItem('sh-v', n + 1); } catch {}
   if (n < 6) setTimeout(() => location.reload(), 300 + 500 * n);
   else document.getElementById('app').innerHTML = '<p style="padding:6rem 1.4rem;text-align:center">Hay una versión nueva. Cierra la app y vuelve a abrirla.</p>';
@@ -68,6 +68,7 @@ const nivelEstres = v => v <= 25 ? ['Reposo', 'var(--azul)'] : v <= 50 ? ['Bajo'
 
 const ico = (p, w = 18, g = 2) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${g}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 const I = {
+  camara: '<path d="M4 8h3.500L9 5.500h6L16.500 8H20v11H4z"/><circle cx="12" cy="13" r="3.500"/>', persona: '<path d="M12 11.500a4 4 0 100-8 4 4 0 000 8zM4.500 20.500c0-4 3.300-6.500 7.500-6.500s7.500 2.500 7.500 6.500z"/>',
   casa: '<path d="M4 10.700L12 4l8 6.700V19a1.500 1.500 0 01-1.500 1.500h-3.700v-5.300H9.200v5.300H5.500A1.500 1.500 0 014 19z"/>', corazon: '<path d="M12 20.300C6.500 16.600 3.500 13.300 3.500 9.500A4.700 4.700 0 0112 6.800a4.700 4.700 0 018.500 2.700c0 3.800-3 7.100-8.500 10.800z"/>',
   libreta: '<rect x="5" y="3.500" width="14.500" height="17" rx="3"/><path d="M9 3.500v17M12.800 8.500h3M12.800 12h3"/>', barras: '<path d="M5 14v6M12 9v11M19 4v16"/>', lista: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   ajustes: '<path d="M4 8h8M18 8h2M4 16h2M12 16h8"/><circle cx="15" cy="8" r="2.700"/><circle cx="9" cy="16" r="2.700"/>', enlace: '<path d="M10 14a4 4 0 005.700 0l3-3A4 4 0 0013 5.300l-1 1M14 10a4 4 0 00-5.700 0l-3 3A4 4 0 0011 18.700l1-1"/>', tabla: '<rect x="4" y="4.500" width="16" height="15" rx="3"/><path d="M4 10h16M10 10v9.500"/>', duda: '<circle cx="12" cy="12" r="8.500"/><path d="M9.700 9.700a2.400 2.400 0 114 1.800c-.9.700-1.700 1.200-1.700 2.300M12 16.700v.1"/>',
@@ -620,7 +621,7 @@ function cerrar(o = {}) {
   if (!abierta) return;
   if (vigia) { vigia.destroy(); vigia = null; }
   abierta = null; app.inert = $('menu').inert = false; document.documentElement.style.overflow = ''; hoja.style.pointerEvents = velo.style.pointerEvents = 'none'; // el fondo responde ya, sin esperar a que baje
-  alBajar(); const vuelve = foco && (foco.isConnected ? foco : foco.dataset.abrir && document.querySelector(`.pagina:not(.vecina) [data-abrir="${foco.dataset.abrir}"]`));
+  if (comp) pintarTu(); alBajar(); const vuelve = foco && (foco.isConnected ? foco : foco.dataset.abrir && document.querySelector(`.pagina:not(.vecina) [data-abrir="${foco.dataset.abrir}"]`));
   vuelve && vuelve.focus({ preventScroll: true });
   alt.ir(H + 40, { resp: .32, ...o, fin: () => { hoja.style.visibility = velo.style.visibility = 'hidden'; app.style.transform = ''; $('cont').textContent = ''; } });
 }
@@ -652,25 +653,25 @@ document.addEventListener('click', e => {
   const w = e.target.closest('[data-desp]');
   if (w) { const m = dias[dias.length - 1].despertar_manana.min, x = +w.dataset.desp, a = x ? ((ajustes.despertar ?? m) + x + 1440) % 1440 : m; ajustar({ despertar: a === m ? null : a }); document.querySelector(`#noche [data-desp="${x || 15}"]`).focus({ preventScroll: true }); return; }
   const n = e.target.closest('[data-diario]'); if (n) { anotar(n.closest('[data-dia]').dataset.dia, n.dataset.diario); return; }
-  const j = e.target.closest('[data-dia-ir]'); if (j) { foco = $('fecha'); cerrar(); if (parte === 'mas' || j.closest('.repaso')) irParte('inicio'); saltarA(+j.dataset.diaIr); return; }
+  const j = e.target.closest('[data-dia-ir]'); if (j) { foco = $('fecha'); cerrar(); if (parte === 'mas' || parte === 'tu' || j.closest('.repaso')) irParte('inicio'); saltarA(+j.dataset.diaIr); return; }
   const p = e.target.closest('[data-ir]'); if (p) { if (abierta) { foco = null; cerrar(); if (p.dataset.ir === parte) return; } irParte(p.dataset.ir); return; }
   const b = e.target.closest('[data-abrir]'); if (b) abrir(b.dataset.abrir, b);
 });
 addEventListener('keydown', e => { const escribe = /^(INPUT|TEXTAREA)$/.test(e.target.tagName);
   if ((e.key === 'k' && (e.metaKey || e.ctrlKey)) || (e.key === '/' && !escribe)) { e.preventDefault(); abrir('ir', $('fecha')); $('q').focus(); return; }
   if (escribe && e.key !== 'Escape') return;
-  if (e.key === 'Escape') cerrar(); else if (!abierta && parte !== 'mas' && !e.metaKey && !e.altKey && !e.ctrlKey) { if (e.key === 'ArrowLeft') irA(destino - 1); if (e.key === 'ArrowRight') irA(destino + 1); } });
+  if (e.key === 'Escape') cerrar(); else if (!abierta && parte !== 'mas' && parte !== 'tu' && !e.metaKey && !e.altKey && !e.ctrlKey) { if (e.key === 'ArrowLeft') irA(destino - 1); if (e.key === 'ArrowRight') irA(destino + 1); } });
 const alBajar = () => { if (abierta) return; app.firstElementChild.classList.toggle('sobre', scrollY > 6); $('mini').classList.toggle('ve', parte === 'inicio' && scrollY > ancho * .1 + 105); encoger(); };
 addEventListener('scroll', alBajar, { passive: true });
 $('mini').onclick = () => { $('fecha').focus({ preventScroll: true }); scrollTo({ top: 0, behavior: calma.matches ? 'auto' : 'smooth' }); };
 let tam; addEventListener('resize', () => { cancelAnimationFrame(tam); tam = requestAnimationFrame(() => { letra(); ancho = app.clientWidth; colocar(pos.x); if (abierta) { H = hoja.offsetHeight; rellenar(abierta); } }); });
 
 /* ---------- Menú de abajo ---------- */
-const PARTES = [['inicio', 'Inicio', 'casa'], ['salud', 'Salud', 'corazon'], ['diario', 'Diario', 'libreta'], ['progreso', 'Progreso', 'barras'], ['mas', 'Más', 'lista']];
+const PARTES = [['inicio', 'Inicio', 'casa'], ['salud', 'Salud', 'corazon'], ['diario', 'Diario', 'libreta'], ['progreso', 'Progreso', 'barras'], ...(NUBE ? [['tu', 'Tú', 'persona']] : []), ['mas', 'Más', 'lista']];
 const alturas = {}, cual = p => PARTES.findIndex(x => x[0] === p); // cada sección recuerda por dónde ibas
 let parte = 'inicio';
-$('menu').innerHTML = `<div class="barrita"><i class="lente"></i>${PARTES.map(([k, t, i]) => { // al elegirlo se rellena; los trazos de dentro se quedan oscuros
-  const lleno = /casa|corazon|libreta/.test(i) ? I[i].replace(/^<(\w+)/, '<$1 fill="currentColor"').replace('/><path', '/><path stroke="#37444b"') : I[i];
+$('menu').innerHTML = `<div class="barrita" style="--np:${PARTES.length}"><i class="lente"></i>${PARTES.map(([k, t, i]) => { // al elegirlo se rellena; los trazos de dentro se quedan oscuros
+  const lleno = /casa|corazon|libreta|persona/.test(i) ? I[i].replace(/^<(\w+)/, '<$1 fill="currentColor"').replace('/><path', '/><path stroke="#37444b"') : I[i];
   return `<button data-ir="${k}"><span class="ic">${ico(I[i], 24)}${ico(lleno, 24, /barras|lista/.test(i) ? 3.4 : 2)}</span><span class="tx">${t}</span></button>`; }).join('')}</div>`;
 const barrita = $('menu').firstElementChild, botones = [...barrita.querySelectorAll('button')];
 const encender = i => botones.forEach((b, j) => b.classList.toggle('va', j === i));
@@ -679,9 +680,9 @@ function ponerParte(p) { parte = app.dataset.parte = p; encender(cual(p)); boton
 function irParte(p, o) {
   lente.ir(cual(p), o);
   if (p === parte) { encender(cual(p)); // tocar la sección abierta: arriba del todo y, si ya estabas arriba, al último día
-    if (scrollY > 8) scrollTo({ top: 0, behavior: calma.matches ? 'auto' : 'smooth' }); else if (p !== 'mas' && destino < dias.length - 1) saltarA(dias.length - 1);
+    if (scrollY > 8) scrollTo({ top: 0, behavior: calma.matches ? 'auto' : 'smooth' }); else if (p !== 'mas' && p !== 'tu' && destino < dias.length - 1) saltarA(dias.length - 1);
     return; }
-  alturas[parte] = scrollY; app.classList.remove('entra'); app.style.setProperty('--s', Math.sign(cual(p) - cual(parte)));
+  alturas[parte] = scrollY; if (p === 'tu') pintarTu(); app.classList.remove('entra'); app.style.setProperty('--s', Math.sign(cual(p) - cual(parte)));
   ponerParte(p); void app.offsetWidth; app.classList.add('entra');
   scrollTo(0, alturas[p] || 0); chico = false; yRef = scrollY; alBajar(); $('voz').textContent = PARTES[cual(p)][1];
 }
@@ -698,7 +699,7 @@ barrita.addEventListener('pointerdown', e => { if (e.button || l) return; l = { 
 barrita.addEventListener('pointermove', e => {
   if (!l || e.pointerId !== l.id || (!l.ok && Math.abs(e.clientX - l.x) < 8)) return;
   if (!l.ok) { l.ok = true; barrita.setPointerCapture(e.pointerId); $('menu').classList.add('coge'); }
-  const r = barrita.getBoundingClientRect(); l.i = lim((e.clientX - r.left) / r.width * 5 - .5, 0, 4); lente.ir(l.i, { resp: .16 }); encender(Math.round(l.i));
+  const r = barrita.getBoundingClientRect(); l.i = lim((e.clientX - r.left) / r.width * PARTES.length - .5, 0, PARTES.length - 1); lente.ir(l.i, { resp: .16 }); encender(Math.round(l.i));
 });
 const sueltaMenu = e => { if (!l || e.pointerId !== l.id) return; const { ok, i } = l; l = null; $('menu').classList.remove('coge'); if (!ok) return;
   const p = /cancel/.test(e.type) ? parte : PARTES[Math.round(i)][0]; if (p === parte) { lente.ir(cual(p)); encender(cual(p)); } else irParte(p, { amort: .82 }); };
@@ -709,6 +710,99 @@ function avisarSalud(d) { // un punto en Salud si algo de ese día se sale de tu
   if (n && !p) b.querySelector('.ic').insertAdjacentHTML('beforeend', '<i class="punto"></i>'); else if (!n && p) p.remove();
   if (n) b.setAttribute('aria-label', `Salud, ${n} fuera de tu rango`); else b.removeAttribute('aria-label');
 }
+
+/* ---------- Tú: cada entreno con su foto. La foto se guarda ya; los datos del reloj se le unen solos cuando llegan ---------- */
+// fotos[id] = { t: cuándo cambió, f: día, h: minuto del día, a: hora del entreno (null: el que toque, '': ninguno), s: lleva la tuya, d: copia de los datos, b: borrada }
+let fotos = NUBE ? leer('fotos', {}) : {}, comp = null, verFoto = null, mesTu = HOY.slice(0, 7), nuevos = false, llevando = null;
+const deporte = a => DEPORTE[a.tipo] || a.nombre, minutos = h => { const [a, b] = h.split(':').map(Number); return a * 60 + b; }, dosc = n => String(n).padStart(2, '0'), hm2 = m => `${Math.floor(m / 60)}:${dosc(Math.round(m % 60))}`;
+const vivas = () => Object.entries(fotos).filter(([, r]) => !r.b).sort(([, a], [, b]) => b.f.localeCompare(a.f) || b.h - a.h);
+const entrenos = f => (dias.find(d => d.fecha === f)?.actividades || []).filter(a => a.hora && a.min >= 5);
+function actDe(r) { // sin elegir manda la hora de la foto: el entreno que estaba en marcha, o el último si acabó hace menos de tres horas
+  if (r.a === '') return null; const l = entrenos(r.f); if (r.a) return l.find(a => a.hora === r.a) || null;
+  return l.filter(a => minutos(a.hora) <= r.h + 15 && minutos(a.hora) + a.min >= r.h - 180).sort((a, b) => minutos(b.hora) - minutos(a.hora))[0] || null;
+}
+const copiaAct = a => ({ n: deporte(a), tipo: a.tipo || '', hora: a.hora, min: a.min, strain: a.strain ?? null, fc: a.fc_media ? Math.round(a.fc_media) : null, max: a.fc_max ? Math.round(a.fc_max) : null, km: a.km || null, sube: a.subida || null, kcal: a.kcal ? Math.round(a.kcal) : null });
+function completar() { // Loop solo conserva los entrenos recientes: cada foto se queda con su copia
+  let c = false; for (const [, r] of vivas()) { const a = actDe(r), d = a ? copiaAct(a) : r.a === '' ? null : r.d; if (JSON.stringify(d ?? null) !== JSON.stringify(r.d ?? null)) { r.d = d; r.t = Date.now(); c = true; } }
+  if (c) guardar('fotos', fotos); return c;
+}
+const ritmo = d => !d.km || !d.min ? null : /rid|cycl|bik/.test(d.tipo) ? [num(d.km / d.min * 60, 1), 'km/h'] : /run|walk|hik/.test(d.tipo) ? [hm2(d.min / d.km * 60), 'min/km'] : null;
+const cifrasDe = (d, todo) => [[d.min < 60 ? num(d.min) : hm2(d.min), d.min < 60 ? 'min' : 'h'], d.strain != null && [num(d.strain, 1), 'strain'], d.km && [num(d.km, 1), 'km'], (todo || d.km) && ritmo(d), (todo || !d.km) && d.fc && [num(d.fc), 'lpm'], todo && d.max && [num(d.max), 'lpm máx.'], todo && d.sube && [num(d.sube), 'm subidos'], todo && d.kcal && [num(d.kcal), 'kcal']].filter(Boolean);
+const TRAZO_F = 'M200 4.500H366A29.500 29.500 0 01395.500 34V466A29.500 29.500 0 01366 495.500H34A29.500 29.500 0 014.500 466V34A29.500 29.500 0 0134 4.500Z';
+const imagen = (n, alt) => `<img data-img="${n}" alt="${alt}" hidden>`;
+function marco(r, id, src) { // el borde es el strain de ese entreno, de 0 a 21
+  const d = r.d, s = d?.strain;
+  return `<span class="lam">${src ? `<img src="${src.f}" alt="Tu foto">` : imagen(id, d ? esc(d.n) : 'Tu foto')}${src ? src.y ? `<span class="yo"><img src="${src.y}" alt="Tú"></span>` : '' : r.s ? `<span class="yo">${imagen(id + '-yo', 'Tú')}</span>` : ''}<span class="pief"><b>${d ? esc(d.n) : r.a === '' ? dt.larga(r.f) : 'Esperando al reloj'}</b>${d ? `<span class="cifs">${cifrasDe(d).slice(0, 4).map(([v, u]) => `<span><span class="n">${v}</span><small>${u}</small></span>`).join('')}</span>` : r.a === '' ? '' : '<span class="sub" style="color:#fff">Los datos se agregan solos</span>'}</span></span>
+    <svg viewBox="0 0 400 500" aria-hidden="true"><path d="${TRAZO_F}" style="stroke:color-mix(in srgb,var(--strain) 24%,transparent)"/>${s ? `<path d="${TRAZO_F}" pathLength="100" stroke="var(--strain)" stroke-dasharray="${lim(s / 21, 0, 1) * 100} 200"/>` : ''}</svg>`;
+}
+const urls = new Map();
+function ponFotos(c) { c.querySelectorAll('[data-img]').forEach(async i => { const n = i.dataset.img;
+  try { if (!urls.has(n)) urls.set(n, NUBE.foto(n).then(b => URL.createObjectURL(new Blob([b], { type: 'image/jpeg' })))); i.src = await urls.get(n); i.hidden = false; }
+  catch { urls.delete(n); const l = i.closest('.lam'); if (l && !i.closest('.yo') && !l.querySelector('.sinf')) i.insertAdjacentHTML('afterend', '<span class="sinf sub">Esta foto aún no está en el teléfono. Se verá con conexión.</span>'); } }); }
+function pintarTu() {
+  if (!NUBE) return; const v = vivas(), del = v.filter(([, r]) => r.f.startsWith(mesTu)), [y, m] = mesTu.split('-').map(Number), n = new Date(y, m, 0).getDate(), hueco = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+  const con = f => v.filter(([, r]) => r.f === f), ya = new Date(), cerca = actDe({ f: HOY, h: ya.getHours() * 60 + ya.getMinutes(), a: null }), falta = cerca && !con(HOY).some(([, r]) => r.d?.hora === cerca.hora) ? cerca : null;
+  const grupos = []; for (const x of del) { const g = grupos.at(-1), y = g?.[0][1]; if (y && y.d && x[1].d && y.f === x[1].f && y.d.hora === x[1].d.hora) g.push(x); else grupos.push([x]); }
+  const enMes = dias.filter(d => d.fecha.startsWith(mesTu)).flatMap(d => d.actividades).filter(a => a.min >= 15), sesiones = enMes.length ? enMes : del.map(([, r]) => r.d).filter(Boolean);
+  const primero = [v.at(-1)?.[1].f, dias[0].fecha].filter(Boolean).sort()[0].slice(0, 7), nombre = new Intl.DateTimeFormat('es', { month: 'long', ...(y !== +HOY.slice(0, 4) && { year: 'numeric' }) }).format(new Date(y, m - 1, 1));
+  $('tu').innerHTML = `<div class="carta">${comp ? `<h2>Tienes una foto sin guardar</h2><div style="margin-top:.9rem"><button class="btnp" data-foto-sigue>Seguir con ella</button></div>`
+    : `<h2>${falta ? esc(deporte(falta)) : 'La foto de hoy'}</h2><p class="sub">${falta ? `Hoy a las ${falta.hora}, ${falta.min} min. Le falta su foto.` : 'Tómala mientras entrenas o al terminar. Los datos del reloj se le unen solos.'}</p><div class="par"><label class="btnp" for="camara">${ico(I.camara, 20, 2.2)}Tomar foto</label><label class="boton" for="galeria">Elegir</label></div>`}</div>
+  <div class="carta" style="margin-top:.9rem"><div class="mest"><button data-mes="-1" aria-label="Mes anterior" ${mesTu <= primero ? 'disabled' : ''}>${ico(I.izq, 18, 2.6)}</button><h2 aria-live="polite">${nombre[0].toUpperCase() + nombre.slice(1)}</h2><button data-mes="1" aria-label="Mes siguiente" ${mesTu >= HOY.slice(0, 7) ? 'disabled' : ''}>${ico(I.der, 18, 2.6)}</button></div>
+    <div class="tercio" style="margin-top:.6rem;text-align:center">${[[del.length, del.length === 1 ? 'foto' : 'fotos'], [sesiones.length, sesiones.length === 1 ? 'entreno' : 'entrenos'], [hm2(sesiones.reduce((s, a) => s + a.min, 0)), 'horas']].map(([a, b]) => `<span><span class="n">${a}</span><span class="sub">${b}</span></span>`).join('')}</div>
+    <div class="album">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<span class="d">${x}</span>`).join('')}${hueco ? `<span style="grid-column:span ${hueco};aspect-ratio:auto"></span>` : ''}${Array.from({ length: n }, (_, j) => { const f = `${mesTu}-${dosc(j + 1)}`, c = con(f)[0], h = f === HOY ? 'hoy' : '';
+      return c ? `<button class="${h}" data-foto-ver="${c[0]}" aria-label="${dt.larga(f)}${c[1].d ? `, ${esc(c[1].d.n)}` : ''}">${imagen(c[0], '')}<span class="n">${j + 1}</span></button>` : `<span class="n ${h} ${entrenos(f).some(a => a.min >= 15) ? 'ent' : ''}">${j + 1}</span>`; }).join('')}</div>
+    <p class="sub" style="margin-top:.8rem">El punto azul marca un entreno sin foto.</p></div>
+  ${NUBE.fotosPendientes() ? '<p class="sub" style="margin-top:.8rem" id="fpend">Hay fotos guardadas en este teléfono que aún no suben.</p>' : ''}
+  <div class="fotos">${grupos.map(g => { const f = g[0][1].f; return `<div><span class="sub">${f === HOY ? 'Hoy' : f === AYER ? 'Ayer' : dt.larga(f)}${g.length > 1 ? `, ${g.length} fotos` : ''}</span><div class="tira ${g.length > 1 ? 'varias' : ''}">${g.map(([id, r]) => `<button class="marco press" data-foto-ver="${id}" aria-label="Ver ${r.d ? esc(r.d.n) : 'foto'}, ${dt.larga(r.f)}">${marco(r, id)}</button>`).join('')}</div></div>`; }).join('')}</div>`;
+  ponFotos($('tu'));
+}
+async function achicar(archivo, w, h) { // recorta al centro. Al volver a dibujarla se pierden la ubicación y los demás datos ocultos de la foto
+  const u = URL.createObjectURL(archivo), i = new Image();
+  try { i.src = u; await i.decode(); const c = document.createElement('canvas'), e = Math.max(w / i.naturalWidth, h / i.naturalHeight), a = i.naturalWidth * e, b = i.naturalHeight * e; c.width = w; c.height = h; c.getContext('2d').drawImage(i, (w - a) / 2, (h - b) / 2, a, b);
+    return await new Promise((si, no) => c.toBlob(x => x ? si(x) : no(new Error('foto')), 'image/jpeg', .82)); } finally { URL.revokeObjectURL(u); }
+}
+async function momento(archivo) { // cuándo se tomó: la fecha que la cámara escribe dentro del archivo o, si no la lleva, la del archivo
+  const t = new TextDecoder('latin1').decode(await archivo.slice(0, 262144).arrayBuffer()), l = (t.match(/(19|20)\d\d:[01]\d:[0-3]\d [0-2]\d:[0-5]\d:[0-5]\d/g) || []).sort(), m = l.length && l[0].match(/\d+/g).map(Number);
+  const x = m ? new Date(m[0], m[1] - 1, m[2], m[3], m[4]) : new Date(archivo.lastModified || Date.now()); return x > Date.now() || isNaN(x) ? new Date() : x;
+}
+const recientes = () => dias.slice(-14).reverse().flatMap(d => entrenos(d.fecha).filter(a => a.min >= 15).reverse().map(a => ({ f: d.fecha, a }))).slice(0, 6);
+async function traeFoto(e, cual) { const a = e.target.files[0], viva = e.target.id === 'camara'; e.target.value = ''; if (!a) return;
+  try { const b = cual === 'y' ? await achicar(a, 540, 720) : await achicar(a, 1080, 1350);
+    if (!comp) { if (cual === 'y') return; comp = { r: {} }; }
+    if (cual === 'f') { const h = viva ? new Date() : await momento(a), f = iso(h); comp.r = { f, o: f, h: h.getHours() * 60 + h.getMinutes(), a: null }; }
+    if (comp[cual]) URL.revokeObjectURL(comp[cual].u); comp[cual] = { b, u: URL.createObjectURL(b) };
+    if (abierta === 'fotonueva') rellenar('fotonueva'); else abrir('fotonueva', $('tu').querySelector('.btnp'));
+  } catch { aviso('No se pudo abrir esa foto. Prueba con otra.'); } }
+const elegir = r => `<div class="pildoras" style="margin-top:.7rem">${[...entrenos(r.f).map(a => ({ f: r.f, a })), ...recientes()].filter((x, i, l) => l.findIndex(y => y.f === x.f && y.a.hora === x.a.hora) === i).slice(0, 7).map(({ f, a }) => `<button data-ent="${f} ${a.hora}" aria-pressed="${r.f === f && (r.a ?? r.d?.hora) === a.hora}">${esc(deporte(a))}, ${f === HOY ? 'hoy' : f === AYER ? 'ayer' : dt.corta(f)} ${a.hora}</button>`).join('')}${r.a == null && r.d ? '' : `<button data-ent="${r.o || r.f} auto" aria-pressed="${r.a == null}">Según la hora de la foto</button>`}<button data-ent="" aria-pressed="${r.a === ''}">Ninguno</button></div>`;
+Object.assign(FICHA, {
+  fotonueva: () => { if (!comp) return { t: 'Foto', s: '', h: '' }; const r = comp.r, a = actDe(r); r.d = a ? copiaAct(a) : null; r.s = comp.y ? 1 : 0;
+    return { t: 'Tu foto', s: 'Así quedará', h: `<div class="marco" style="max-width:min(17rem,40dvh)">${marco(r, '', { f: comp.f.u, y: comp.y?.u })}</div>
+      <div class="par" style="grid-template-columns:1fr 1fr"><label class="boton" for="camyo">${comp.y ? 'Repetir la tuya' : 'Agregar una tuya'}</label><label class="boton" for="camara">Repetir foto</label></div>
+      <section><h3 class="rot">¿De qué entreno es?</h3>${elegir(r)}</section>
+      <button class="btnp" data-foto-guarda style="margin-top:1.4rem">Guardar</button><p class="sub" style="margin-top:.8rem;text-align:center">Queda en tu repositorio privado, sin la ubicación.</p>` }; },
+  foto: () => { const r = fotos[verFoto]; if (!r || r.b) return { t: 'Foto', s: '', h: '<p class="sub">Esta foto ya no está.</p>' }; const d = r.d;
+    return { t: d ? esc(d.n) : 'Foto', s: `${dt.larga(r.f)}${d ? `, ${d.hora}` : ''}`, h: `<div class="marco" style="max-width:min(100%,24rem)">${marco(r, verFoto)}</div>
+      ${d ? `<section><div class="carta tercio">${cifrasDe(d, true).map(([v, u]) => `<span><span class="n"${u === 'strain' ? ' style="color:var(--strain)"' : ''}>${v}</span><span class="sub">${u}</span></span>`).join('')}</div></section>` : ''}
+      <section><h3 class="rot">Entreno de la foto</h3>${elegir(r)}</section>
+      <div class="pildoras" style="margin-top:1.6rem"><button data-foto-borra>Borrar foto</button></div>`, al: c => ponFotos(c) }; },
+});
+async function guardarFoto(b) { b.disabled = true; const id = Date.now().toString(36);
+  try { await NUBE.ponFoto(id, await comp.f.b.arrayBuffer()); if (comp.y) await NUBE.ponFoto(id + '-yo', await comp.y.b.arrayBuffer());
+    fotos[id] = { ...comp.r, t: Date.now() }; if (!guardar('fotos', fotos)) { delete fotos[id]; throw 0; }
+    for (const k of ['f', 'y']) comp[k] && URL.revokeObjectURL(comp[k].u); mesTu = comp.r.f.slice(0, 7); comp = null; NUBE.fotosPendientes(true); pintarTu(); $('fpend')?.remove(); foco = null; cerrar(); llevarFotos(); if (nuevos) { nuevos = false; aviso('Hay datos nuevos. Toca para verlos.', recargar); }
+  } catch { b.disabled = false; aviso('No se pudo guardar en este teléfono. ¿Queda espacio?'); } }
+async function llevarFotos() { // una subida cada vez; si algo cambia mientras tanto, otra al acabar
+  if (!NUBE) return; if (llevando) { llevando = 'otra'; return; } llevando = 'ya';
+  try { const o = await pedir('/fotos', fotos); let c = false; for (const [k, r] of Object.entries(o)) if (!fotos[k] || r.t > fotos[k].t) { fotos[k] = r; c = true; } if (c) guardar('fotos', fotos); } catch {} // sin red: siguen aquí y se reintenta al volver
+  const otra = llevando === 'otra'; llevando = null; if (otra) return llevarFotos(); if (parte === 'tu') pintarTu();
+}
+document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const s = b.dataset;
+  if (s.fotoVer) { verFoto = s.fotoVer; abrir('foto', b); } else if ('fotoSigue' in s) abrir('fotonueva', b); else if ('fotoGuarda' in s) guardarFoto(b);
+  else if (s.mes) { const [y, m] = mesTu.split('-').map(Number), n = new Date(y, m - 1 + +s.mes, 1); mesTu = `${n.getFullYear()}-${dosc(n.getMonth() + 1)}`; pintarTu(); const x = $('tu').querySelector(`[data-mes="${s.mes}"]`); (x.disabled ? $('tu').querySelector('[data-mes]:not(:disabled)') : x)?.focus({ preventScroll: true }); }
+  else if ('ent' in s) { const r = abierta === 'fotonueva' ? comp.r : fotos[verFoto], [f, h] = s.ent.split(' '), y = $('cont').scrollTop; if (f) r.f = f; r.a = !f ? '' : h === 'auto' ? null : h; if (h === 'auto' || !f) r.d = null;
+    if (abierta === 'foto') { r.t = Date.now(); completar(); guardar('fotos', fotos); NUBE.fotosPendientes(true); pintarTu(); llevarFotos(); } rellenar(abierta); $('cont').scrollTop = y; $('cont').querySelector(`[data-ent="${s.ent}"]`)?.focus({ preventScroll: true }); }
+  else if ('fotoBorra' in s) { if (!s.ok) { s.ok = 1; b.textContent = 'Toca otra vez para borrarla'; return; } fotos[verFoto] = { t: Date.now(), f: fotos[verFoto].f, h: 0, b: 1 }; guardar('fotos', fotos); NUBE.fotosPendientes(true); foco = null; cerrar(); pintarTu(); llevarFotos(); } });
+if (NUBE) { $('camara').onchange = $('galeria').onchange = e => traeFoto(e, 'f'); $('camyo').onchange = e => traeFoto(e, 'y'); }
 
 /* ---------- Arranque ---------- */
 $('antes').innerHTML = ico(I.izq, 18, 2.6); $('despues').innerHTML = ico(I.der, 18, 2.6); $('cerrar').innerHTML = ico(I.x, 16, 2.6);
@@ -728,7 +822,7 @@ async function pedir(ruta, cuerpo) {
   if (r.status === 401) location.replace('/entrar'); if (!r.ok) throw new Error(r.status); return r.json();
 }
 function recargar() { // trae los datos nuevos y te deja en el mismo día, a la misma altura y con la misma ficha
-  const h = /^(ir|editar)$/.test(abierta) ? null : abierta;
+  const h = /^(ir|editar|foto|fotonueva)$/.test(abierta) ? null : abierta;
   try { sessionStorage.setItem(PRE + 'sitio', JSON.stringify({ hoy: HOY, f: dias[sel].fecha, ult: sel === ULTIMO, p: parte, y: scrollY, h, hy: h ? $('cont').scrollTop : 0, v: notas(dias[sel]) })); } catch {}
   location.replace(location.pathname);
 }
@@ -738,6 +832,7 @@ async function actualizar(auto) { // `auto`: al abrir; el Mac decide si los dato
   try { const r = await pedir('/actualizar', { auto });
     if (r.error) aviso(r.error);
     else if (!(r.cambio ?? r.actualizado !== D.actualizado)) callado || aviso('Ya estás al día.');
+    else if (comp) nuevos = true; // con una foto a medias no se recarga: se perdería
     else if (callado && (abierta || parte !== 'inicio' || scrollY > 60 || pos.vivo || g)) aviso('Hay datos nuevos. Toca para verlos.', recargar); // no te cambia nada mientras lees
     else return recargar();
     conexion(true);
@@ -748,7 +843,7 @@ const conexion = ok => { $('ya').classList.toggle('sin', !ok); $('ya').setAttrib
 
 /* ---------- Tirar hacia abajo desde arriba del todo para actualizar ---------- */
 const TOPE = 58, tiron = muelle(0, y => {
-  cinta.style.transform = document.querySelector('.pie').style.transform = y ? `translate3d(0,${y.toFixed(2)}px,0)` : '';
+  cinta.style.transform = y ? `translate3d(0,${y.toFixed(2)}px,0)` : ''; document.querySelectorAll('.pie').forEach(e => { e.style.transform = cinta.style.transform; });
   $('jalo').firstElementChild.style.opacity = lim((y - 14) / 26, 0, 1); if ($('jalo').classList.contains('gira')) return;
   $('jarco').setAttribute('stroke-dasharray', `${56.5 * lim((y - 14) / (TOPE - 14), 0, 1)} 57`); $('jtxt').textContent = y >= TOPE ? 'Suelta para actualizar' : 'Tira para actualizar';
 });
@@ -769,14 +864,14 @@ async function llevarDiario() { if (!RED) return; try { if (unir(await pedir('/d
 let fuera = Date.now();
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden) { fuera = Date.now(); return; } letra();
-  if (iso(new Date()) !== HOY) { if (!RED || NUBE || await fetch('/estado').then(r => r.ok, () => false)) location.reload(); return; }
+  if (iso(new Date()) !== HOY && !comp) { if (!RED || NUBE || await fetch('/estado').then(r => r.ok, () => false)) location.reload(); return; }
   if (Date.now() - fuera > 3e5 && !abierta && parte === 'inicio') cargar();
-  llevarDiario(); actualizar(true);
+  llevarDiario(); llevarFotos(); actualizar(true);
 });
 if (NUBE) $('irConex').hidden = false;
-if (RED) { $('ya').onclick = () => actualizar(false); llevarDiario(); actualizar(true); }
+if (RED) { $('ya').onclick = () => actualizar(false); llevarDiario(); if (NUBE && completar()) NUBE.fotosPendientes(true); llevarFotos(); actualizar(true); }
 
-if (sitio) { if (cual(sitio.p) > 0) { ponerParte(sitio.p); lente.fijar(cual(sitio.p)); } scrollTo(0, sitio.y); yRef = scrollY; if (sitio.h && (sitio.h in FICHA || /^met:/.test(sitio.h))) { abrir(sitio.h); alt.fijar(0); $('cont').scrollTop = sitio.hy; } }
+if (sitio) { if (cual(sitio.p) > 0) { if (sitio.p === 'tu') pintarTu(); ponerParte(sitio.p); lente.fijar(cual(sitio.p)); } scrollTo(0, sitio.y); yRef = scrollY; if (sitio.h && (sitio.h in FICHA || /^met:/.test(sitio.h))) { abrir(sitio.h); alt.fijar(0); $('cont').scrollTop = sitio.hy; } }
 alBajar();
 // Los tres anillos se cargan a la vez, como los de Apple, al abrir la app o al volver tras un rato; con datos nuevos, van de la nota anterior a la nueva
 function cargar(de = [0, 0, 0]) {

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es" data-v="f3b221c78937">
+<html lang="es" data-v="ef35edb45cab">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'">
@@ -154,17 +154,17 @@ input { caret-color:var(--teal); }
 /* Menú: una píldora de vidrio que flota. Se encoge al bajar y vuelve al subir; la lente sigue al dedo */
 :root { --bajo:max(.8rem,calc(env(safe-area-inset-bottom) - .7rem)); }
 .parte { display:none; }
-#app[data-parte=inicio] [data-p=inicio],#app[data-parte=salud] [data-p=salud],#app[data-parte=diario] [data-p=diario],#app[data-parte=progreso] [data-p=progreso],#app[data-parte=mas] [data-p=mas] { display:block; }
-#app[data-parte=mas] #dias { display:none; } #app[data-parte=mas] .fecha { visibility:hidden; }
+#app[data-parte=inicio] [data-p=inicio],#app[data-parte=salud] [data-p=salud],#app[data-parte=diario] [data-p=diario],#app[data-parte=progreso] [data-p=progreso],#app[data-parte=tu] [data-p=tu],#app[data-parte=mas] [data-p=mas] { display:block; }
+#app:is([data-parte=tu],[data-parte=mas]) #dias { display:none; } #app:is([data-parte=tu],[data-parte=mas]) .fecha { visibility:hidden; }
 #app.entra .pagina:not(.vecina) > .parte,#app.entra .pie { animation:entra .26s cubic-bezier(.22,1,.36,1); }
 @keyframes entra { from { opacity:0; transform:translate3d(calc(var(--s)*1.4rem),0,0); } }
 #menu { position:fixed; z-index:6; left:0; right:0; bottom:var(--bajo); display:grid; justify-items:center; pointer-events:none; transition:transform .3s cubic-bezier(.22,1,.36,1),opacity .2s; }
 #menu:empty { display:none; }
 #menu::before { content:""; position:fixed; inset:auto 0 0; height:calc(var(--bajo) + 5.6rem); background:linear-gradient(transparent,rgba(16,21,24,.94) 80%); }
 #app:has(input:not([type=range]):focus) ~ #menu { transform:translateY(8rem); opacity:0; }
-.barrita { position:relative; pointer-events:auto; display:grid; grid-template-columns:repeat(5,1fr); width:min(100% - 2rem,25rem); height:60px; padding:4px; border-radius:99px; isolation:isolate; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
+.barrita { position:relative; pointer-events:auto; display:grid; grid-template-columns:repeat(var(--np),1fr); width:min(100% - 2rem,25rem); height:60px; padding:4px; border-radius:99px; isolation:isolate; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
   background:rgba(43,54,61,.66); backdrop-filter:blur(22px) saturate(180%); -webkit-backdrop-filter:blur(22px) saturate(180%); box-shadow:inset 0 0 0 .5px rgba(255,255,255,.2),inset 0 1px .5px rgba(255,255,255,.16),0 .7rem 2rem rgba(0,0,0,.42); transform-origin:50% 100%; transition:transform .38s cubic-bezier(.22,1,.36,1); }
-.lente { position:absolute; z-index:-1; inset:4px auto 4px 4px; width:calc((100% - 8px)/5); will-change:transform; }
+.lente { position:absolute; z-index:-1; inset:4px auto 4px 4px; width:calc((100% - 8px)/var(--np)); will-change:transform; }
 .lente::before { content:""; position:absolute; inset:0; border-radius:99px; background:rgba(255,255,255,.15); transition:transform .28s cubic-bezier(.22,1,.36,1),background .2s; }
 .coge .lente::before { transform:scale(1.12,1.14); background:rgba(255,255,255,.24); }
 .barrita button { position:relative; display:grid; justify-items:center; align-content:center; gap:3px; border-radius:99px; color:#d3dbdf; font-size:11px; font-weight:600; line-height:1; text-align:center; }
@@ -174,6 +174,27 @@ input { caret-color:var(--teal); }
 .barrita .va { color:#fff; } .barrita .va .ic svg { opacity:0; } .barrita .va .ic svg + svg { opacity:1; }
 .barrita .punto { position:absolute; top:-1px; right:-4px; width:9px; height:9px; border-radius:50%; background:var(--aviso); box-shadow:0 0 0 2px #2f3b42; }
 .chico .barrita { transform:scale(.86); } .chico .barrita .tx { opacity:0; } .chico .barrita .ic { transform:translateY(7px) scale(1.1); }
+
+/* Tú: tus entrenos en fotos */
+.btnp { display:flex; align-items:center; justify-content:center; gap:.5rem; min-height:3rem; width:100%; border-radius:99px; background:#fff; color:#12181b; font-weight:700; cursor:pointer; transition:transform .25s cubic-bezier(.2,.8,.3,1); } .btnp:active { transform:scale(.97); transition-duration:.06s; } .btnp:disabled { opacity:.5; }
+.par { display:grid; grid-template-columns:1fr auto; gap:.5rem; margin-top:.9rem; } .par .btnp + * { padding-inline:1.1rem; }
+label.boton { display:grid; place-items:center; min-height:3rem; cursor:pointer; text-align:center; }
+.archivo { position:fixed; left:-9999px; width:1px; height:1px; opacity:0; }
+.marco { position:relative; display:block; width:100%; max-width:26rem; margin:auto; aspect-ratio:4/5; text-align:left; }
+.marco .lam { position:absolute; inset:1.92% 2.4%; border-radius:6.6%/5.3%; overflow:hidden; background:#0b1013; }
+.marco .lam > img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.marco .yo { position:absolute; top:3.5%; left:4%; width:27%; aspect-ratio:3/4; border-radius:14%/10.5%; overflow:hidden; border:2.5px solid #0b1013; background:#0b1013; } .marco .yo img { width:100%; height:100%; object-fit:cover; display:block; }
+.marco > svg { position:absolute; inset:0; width:100%; height:100%; fill:none; stroke-width:7; stroke-linecap:round; pointer-events:none; }
+.marco .pief { position:absolute; inset:auto 0 0; padding:4.5rem 1.1rem 1rem; background:linear-gradient(transparent,rgba(4,8,12,.88)); } .pief b { display:block; font-size:1.25rem; line-height:1.2; font-weight:700; }
+.cifs { display:flex; flex-wrap:wrap; gap:.3rem 1.4rem; margin-top:.4rem; } .cifs .n { display:block; font-size:1.4rem; line-height:1.1; } .cifs small { font-size:.8rem; color:rgba(255,255,255,.82); }
+.marco .sinf { position:absolute; inset:0; display:grid; place-items:center; padding:2rem; text-align:center; }
+.fotos { display:grid; gap:1.6rem; margin-top:1.6rem; } .fotos .sub { display:block; margin:0 .3rem .5rem; }
+.tira.varias { display:flex; gap:.6rem; overflow-x:auto; scroll-snap-type:x mandatory; scrollbar-width:none; margin-inline:calc(-1*var(--lado)); padding-inline:var(--lado); scroll-padding-inline:var(--lado); } .tira.varias::-webkit-scrollbar { display:none; } .tira.varias .marco { flex:0 0 88%; margin:0; scroll-snap-align:start; }
+.mest { display:flex; align-items:center; justify-content:space-between; } .mest button { width:2.75rem; height:2.75rem; display:grid; place-items:center; border-radius:50%; } .mest button:disabled { opacity:.25; }
+.tercio { display:grid; grid-template-columns:repeat(3,1fr); gap:1rem .6rem; } .tercio .n { display:block; font-size:1.5rem; line-height:1.15; }
+.album { display:grid; grid-template-columns:repeat(7,1fr); gap:.3rem; margin-top:1rem; text-align:center; } .album > * { position:relative; aspect-ratio:4/5; display:grid; place-items:center; border-radius:.55rem; overflow:hidden; font-size:.9rem; color:rgba(255,255,255,.5); }
+.album .d { aspect-ratio:auto; font-size:.75rem; color:var(--tinta2); } .album img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; } .album button { background:rgba(255,255,255,.08); } .album button .n { position:relative; color:#fff; text-shadow:0 0 4px #000,0 1px 2px #000; }
+.album .hoy { box-shadow:inset 0 0 0 2px #fff; color:#fff; } .album .hoy img + .n::after { content:""; } .album .ent::after { content:""; position:absolute; bottom:14%; width:5px; height:5px; border-radius:50%; background:var(--strain); }
 
 /* Ficha de detalle */
 #velo { position:fixed; inset:0; z-index:8; background:#000; opacity:0; visibility:hidden; }
@@ -344,6 +365,7 @@ input[type=range]::-moz-range-thumb { width:1.7rem; height:1.7rem; border:0; bor
   .diales { padding:1.2rem 0 2.2rem; }
   .barra > div { padding-inline:0; }
 }
+.estrecho .barrita { width:calc(100% - 1rem); } .estrecho .barrita button { font-size:10px; letter-spacing:-.01em; }
 .estrecho .fecha button { width:2.4rem; } .estrecho .fecha #fecha { min-width:6.9rem; padding-inline:.6rem; }
 .minimo .fecha #fecha { min-width:6.6rem; padding-inline:.4rem; } .minimo .fecha button { width:2rem; } .minimo .sinc > svg,.minimo .sinc button .n { display:none; }
 /* Pantalla estrecha o letra grande */
@@ -383,6 +405,7 @@ input[type=range]::-moz-range-thumb { width:1.7rem; height:1.7rem; border:0; bor
   <p class="solo" aria-live="polite" id="voz"></p>
   <div id="jalo" aria-hidden="true"><div><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-width="3"><circle cx="12" cy="12" r="9" stroke="var(--pista)"/><circle id="jarco" cx="12" cy="12" r="9" stroke="var(--teal)" stroke-linecap="round" stroke-dasharray="0 57" transform="rotate(-90 12 12)"/></svg><span class="sub" id="jtxt"></span></div></div>
   <main id="dias"></main>
+  <section class="pie parte" data-p="tu"><h1>Tú</h1><p>Tus entrenamientos en fotos. Solo los ves tú.</p><div id="tu"></div></section>
   <section class="pie parte" data-p="mas">
     <h1>Más</h1><p>Buscar, ajustes y de dónde salen tus datos.</p>
     <div class="rejilla">
@@ -400,6 +423,7 @@ input[type=range]::-moz-range-thumb { width:1.7rem; height:1.7rem; border:0; bor
   </section>
 </div>
 <nav id="menu" aria-label="Secciones"></nav>
+<input class="archivo" tabindex="-1" aria-hidden="true" type="file" id="camara" accept="image/*" capture="environment"><input class="archivo" tabindex="-1" aria-hidden="true" type="file" id="galeria" accept="image/*"><input class="archivo" tabindex="-1" aria-hidden="true" type="file" id="camyo" accept="image/*" capture="user">
 <div id="velo"></div>
 <button id="toast" role="status"></button>
 <section id="hoja" role="dialog" aria-modal="true" aria-labelledby="htit" tabindex="-1">

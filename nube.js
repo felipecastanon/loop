@@ -3,19 +3,19 @@
    solo en este teléfono, pide los datos a tu repositorio privado y arranca la app (app.js). */
 window.SH = (() => {
   const API = document.querySelector('meta[name=datos]').content, REPO = API.split('/').pop(), RAMA = 'datos';
-  const LLAVE = 'sh-llave', PANEL = 'sh-panel', ESTADO = 'sh-estado', PENDIENTE = 'sh-pendiente', AUTO_MIN = 45, MANUAL_MIN = 2, ESPERA_S = 240;
+  const LLAVE = 'sh-llave', PANEL = 'sh-panel', ESTADO = 'sh-estado', PENDIENTE = 'sh-pendiente', FPEND = 'sh-fotos-pend', AUTO_MIN = 45, MANUAL_MIN = 2, ESPERA_S = 240;
   const $ = id => document.getElementById(id), dormir = ms => new Promise(r => setTimeout(r, ms));
   const ls = { lee: k => { try { return localStorage.getItem(k); } catch { return null; } }, pon: (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } } };
   const estado = () => { try { return JSON.parse(ls.lee(ESTADO)); } catch { return null; } };
 
-  async function gh(ruta, { metodo = 'GET', cuerpo, crudo, llave = ls.lee(LLAVE) } = {}) {
+  async function gh(ruta, { metodo = 'GET', cuerpo, crudo, binario, llave = ls.lee(LLAVE) } = {}) {
     const corta = new AbortController(), t = setTimeout(() => corta.abort(), 20000);
     try {
       const r = await fetch(API + ruta, { method: metodo, cache: 'no-cache', credentials: 'omit', referrerPolicy: 'no-referrer', signal: corta.signal,
-        headers: { Authorization: `Bearer ${llave}`, Accept: `application/vnd.github${crudo ? '.raw' : ''}+json`, 'X-GitHub-Api-Version': '2022-11-28', ...(cuerpo && { 'Content-Type': 'application/json' }) },
+        headers: { Authorization: `Bearer ${llave}`, Accept: `application/vnd.github${crudo || binario ? '.raw' : ''}+json`, 'X-GitHub-Api-Version': '2022-11-28', ...(cuerpo && { 'Content-Type': 'application/json' }) },
         body: cuerpo && JSON.stringify(cuerpo) });
       if (!r.ok) throw Object.assign(new Error(`GitHub ${r.status}`), { codigo: r.status });
-      return crudo ? await r.text() : r.status === 204 ? null : await r.json();
+      return binario ? await r.arrayBuffer() : crudo ? await r.text() : r.status === 204 ? null : await r.json();
     } finally { clearTimeout(t); }
   }
   const archivo = (n, llave) => gh(`/contents/${n}?ref=${RAMA}`, { crudo: true, llave });
@@ -64,12 +64,43 @@ window.SH = (() => {
     throw new Error('diario');
   }
 
+  // Las fotos: el archivo se guarda primero en el teléfono (IndexedDB) y luego en fotos/ de la rama. fotos.json dice cuáles hay; de cada una gana lo último
+  const FOTOS = 'sh-fotos'; let base = null;
+  const abreBase = () => base ||= new Promise((si, no) => { const r = indexedDB.open(FOTOS, 1); r.onupgradeneeded = () => r.result.createObjectStore('f'); r.onsuccess = () => si(r.result); r.onerror = () => { base = null; no(r.error); }; });
+  const enBase = async (modo, f) => { const t = (await abreBase()).transaction('f', modo), r = f(t.objectStore('f')); return new Promise((si, no) => { t.oncomplete = () => si(r.result); t.onerror = t.onabort = () => no(t.error); }); };
+  const ponFoto = (n, b) => enBase('readwrite', s => s.put(b, n)), quitaFoto = n => enBase('readwrite', s => s.delete(n));
+  async function foto(n) { const b = await enBase('readonly', s => s.get(n)); if (b) return b; const x = await gh(`/contents/fotos/${n}.jpg?ref=${RAMA}`, { binario: true }); await ponFoto(n, x).catch(() => {}); return x; }
+  const binB64 = b => { const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); };
+  const terco = async f => { for (let i = 0; ; i++) try { return await f(); } catch (e) { if (e.codigo !== 409 || i > 4) throw e; await dormir(500 * (i + 1)); } }; // la rama cambió a la vez
+  const nombres = (id, r) => r.s ? [id, id + '-yo'] : [id], shaDe = async n => { try { return (await gh(`/contents/fotos/${n}.jpg?ref=${RAMA}`)).sha; } catch (e) { if (e.codigo === 404) return null; throw e; } };
+  async function llevarFotos(mias) {
+    const hechas = new Set();
+    for (let i = 0; i < 5; i++) {
+      let sha, suyas = {};
+      try { const r = await gh(`/contents/fotos.json?ref=${RAMA}`); sha = r.sha; suyas = JSON.parse(deB64(r.content)); } catch (e) { if (e.codigo !== 404) throw e; }
+      const junto = { ...suyas };
+      for (const [id, r] of Object.entries(mias)) {
+        const s = suyas[id]; if (s && s.t >= r.t) continue;
+        if (!s && r.b) continue; // se borró antes de subir
+        if (!s) for (const n of nombres(id, r)) if (!hechas.has(n)) { const b = await enBase('readonly', o => o.get(n)); if (!b) throw new Error('foto'); await terco(async () => { if (!await shaDe(n)) await gh(`/contents/fotos/${n}.jpg`, { metodo: 'PUT', cuerpo: { message: 'Foto', branch: RAMA, content: binB64(b) } }); }); hechas.add(n); }
+        if (r.b && s && !s.b) for (const n of nombres(id, s)) await terco(async () => { const x = await shaDe(n); if (x) await gh(`/contents/fotos/${n}.jpg`, { metodo: 'DELETE', cuerpo: { message: 'Foto borrada', branch: RAMA, sha: x } }); });
+        junto[id] = r;
+      }
+      for (const [id, r] of Object.entries(junto)) if (r.b) for (const n of [id, id + '-yo']) quitaFoto(n).catch(() => {});
+      if (JSON.stringify(junto) === JSON.stringify(suyas)) return junto;
+      try { await gh('/contents/fotos.json', { metodo: 'PUT', cuerpo: { message: 'Fotos', branch: RAMA, content: b64(JSON.stringify(junto)), ...(sha && { sha }) } }); return junto; }
+      catch (e) { if (e.codigo !== 409 && e.codigo !== 422) throw e; await dormir(400 * (i + 1)); }
+    }
+    throw new Error('fotos');
+  }
+
   const puerta = (m = '') => { $('puerta').hidden = false; $('app').inert = true; $('pmal').textContent = m; };
   function salir(motivo) { // borra todo lo de este teléfono; si te echa GitHub, menos lo que anotaste y no llegó a subir
-    const deja = motivo && ls.lee(PENDIENTE) ? /^sh\.(diario|marcas|etiquetas|ajustes)$|^sh-pendiente$/ : /^$/;
+    const sube = motivo && ls.lee(FPEND), d = motivo && ls.lee(PENDIENTE), deja = { test: k => d && /^sh\.(diario|marcas|etiquetas|ajustes)$|^sh-pendiente$/.test(k) || sube && /^sh\.fotos$|^sh-fotos-pend$/.test(k) };
     Object.keys(localStorage).filter(k => /^sh[-.]/.test(k) && !deja.test(k)).forEach(k => localStorage.removeItem(k));
     if (motivo) try { sessionStorage.setItem('sh-motivo', motivo); } catch {}
-    location.replace(location.pathname);
+    const fin = () => location.replace(location.pathname); if (sube) return fin();
+    setTimeout(fin, 1500); (base || Promise.resolve()).then(b => { b?.close(); const r = indexedDB.deleteDatabase(FOTOS); r.onsuccess = r.onerror = fin; }).catch(fin);
   }
   function arrancar() {
     document.activeElement?.blur(); $('puerta').remove(); scrollTo(0, 0); $('app').inert = false; $('datos').textContent = ls.lee(PANEL);
@@ -108,9 +139,10 @@ window.SH = (() => {
   else { let m = ''; try { m = sessionStorage.getItem('sh-motivo') || ''; sessionStorage.removeItem('sh-motivo'); } catch {} puerta(m); }
 
   return {
-    estado, salir,
+    estado, salir, foto, ponFoto, fotosPendientes: hay => hay ? ls.pon(FPEND, String(Date.now())) : !!ls.lee(FPEND),
     async pedir(ruta, cuerpo) {
       try {
+        if (ruta === '/fotos') { const m = ls.lee(FPEND), r = await llevarFotos(cuerpo); if (ls.lee(FPEND) === m) localStorage.removeItem(FPEND); return r; } // si entretanto hubo otra, sigue pendiente
         if (ruta !== '/diario') return await actualizar(cuerpo);
         ls.pon(PENDIENTE, '1'); const r = await diario(cuerpo); localStorage.removeItem(PENDIENTE); return r;
       }
