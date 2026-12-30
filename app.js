@@ -1,5 +1,5 @@
 'use strict';
-if (document.documentElement.dataset.v !== 'ef35edb45cab') {
+if (document.documentElement.dataset.v !== '2ee52f836d4e') {
   let n = 6; try { n = +sessionStorage.getItem('sh-v') || 0; sessionStorage.setItem('sh-v', n + 1); } catch {}
   if (n < 6) setTimeout(() => location.reload(), 300 + 500 * n);
   else document.getElementById('app').innerHTML = '<p style="padding:6rem 1.4rem;text-align:center">Hay una versión nueva. Cierra la app y vuelve a abrirla.</p>';
@@ -713,7 +713,7 @@ function avisarSalud(d) { // un punto en Salud si algo de ese día se sale de tu
 
 /* ---------- Tú: cada entreno con su foto. La foto se guarda ya; los datos del reloj se le unen solos cuando llegan ---------- */
 // fotos[id] = { t: cuándo cambió, f: día, h: minuto del día, a: hora del entreno (null: el que toque, '': ninguno), s: lleva la tuya, d: copia de los datos, b: borrada }
-let fotos = NUBE ? leer('fotos', {}) : {}, comp = null, verFoto = null, mesTu = HOY.slice(0, 7), nuevos = false, llevando = null;
+let fotos = NUBE ? leer('fotos', {}) : {}, comp = null, verFoto = null, diaTu = null, mesTu = HOY.slice(0, 7), nuevos = false, llevando = null;
 const deporte = a => DEPORTE[a.tipo] || a.nombre, minutos = h => { const [a, b] = h.split(':').map(Number); return a * 60 + b; }, dosc = n => String(n).padStart(2, '0'), hm2 = m => `${Math.floor(m / 60)}:${dosc(Math.round(m % 60))}`;
 const vivas = () => Object.entries(fotos).filter(([, r]) => !r.b).sort(([, a], [, b]) => b.f.localeCompare(a.f) || b.h - a.h);
 const entrenos = f => (dias.find(d => d.fecha === f)?.actividades || []).filter(a => a.hora && a.min >= 5);
@@ -750,8 +750,8 @@ function pintarTu() {
   <div class="carta" style="margin-top:.9rem"><div class="mest"><button data-mes="-1" aria-label="Mes anterior" ${mesTu <= primero ? 'disabled' : ''}>${ico(I.izq, 18, 2.6)}</button><h2 aria-live="polite">${nombre[0].toUpperCase() + nombre.slice(1)}</h2><button data-mes="1" aria-label="Mes siguiente" ${mesTu >= HOY.slice(0, 7) ? 'disabled' : ''}>${ico(I.der, 18, 2.6)}</button></div>
     <div class="tercio" style="margin-top:.6rem;text-align:center">${[[del.length, del.length === 1 ? 'foto' : 'fotos'], [sesiones.length, sesiones.length === 1 ? 'entreno' : 'entrenos'], [hm2(sesiones.reduce((s, a) => s + a.min, 0)), 'horas']].map(([a, b]) => `<span><span class="n">${a}</span><span class="sub">${b}</span></span>`).join('')}</div>
     <div class="album">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<span class="d">${x}</span>`).join('')}${hueco ? `<span style="grid-column:span ${hueco};aspect-ratio:auto"></span>` : ''}${Array.from({ length: n }, (_, j) => { const f = `${mesTu}-${dosc(j + 1)}`, c = con(f)[0], h = f === HOY ? 'hoy' : '';
-      return c ? `<button class="${h}" data-foto-ver="${c[0]}" aria-label="${dt.larga(f)}${c[1].d ? `, ${esc(c[1].d.n)}` : ''}">${imagen(c[0], '')}<span class="n">${j + 1}</span></button>` : `<span class="n ${h} ${entrenos(f).some(a => a.min >= 15) ? 'ent' : ''}">${j + 1}</span>`; }).join('')}</div>
-    <p class="sub" style="margin-top:.8rem">El punto azul marca un entreno sin foto.</p></div>
+      return c ? `<button class="${h}" data-dia-foto="${f}" aria-label="${dt.larga(f)}${c[1].d ? `, ${esc(c[1].d.n)}` : ''}, con foto">${imagen(c[0], '')}<span class="n">${j + 1}</span></button>` : f > HOY ? `<span class="n">${j + 1}</span>` : (e => `<button class="n vacio ${h} ${e ? 'ent' : ''}" data-dia-foto="${f}" aria-label="${dt.larga(f)}, ${e ? 'entreno sin foto' : 'sin foto'}">${j + 1}</button>`)(entrenos(f).some(a => a.min >= 15)); }).join('')}</div>
+    <p class="sub" style="margin-top:.8rem">Toca un día para ponerle una foto. El punto azul marca un entreno sin foto.</p></div>
   ${NUBE.fotosPendientes() ? '<p class="sub" style="margin-top:.8rem" id="fpend">Hay fotos guardadas en este teléfono que aún no suben.</p>' : ''}
   <div class="fotos">${grupos.map(g => { const f = g[0][1].f; return `<div><span class="sub">${f === HOY ? 'Hoy' : f === AYER ? 'Ayer' : dt.larga(f)}${g.length > 1 ? `, ${g.length} fotos` : ''}</span><div class="tira ${g.length > 1 ? 'varias' : ''}">${g.map(([id, r]) => `<button class="marco press" data-foto-ver="${id}" aria-label="Ver ${r.d ? esc(r.d.n) : 'foto'}, ${dt.larga(r.f)}">${marco(r, id)}</button>`).join('')}</div></div>`; }).join('')}</div>`;
   ponFotos($('tu'));
@@ -766,20 +766,30 @@ async function momento(archivo) { // cuándo se tomó: la fecha que la cámara e
   const x = m ? new Date(m[0], m[1] - 1, m[2], m[3], m[4]) : new Date(archivo.lastModified || Date.now()); return x > Date.now() || isNaN(x) ? new Date() : x;
 }
 const recientes = () => dias.slice(-14).reverse().flatMap(d => entrenos(d.fecha).filter(a => a.min >= 15).reverse().map(a => ({ f: d.fecha, a }))).slice(0, 6);
-async function traeFoto(e, cual) { const a = e.target.files[0], viva = e.target.id === 'camara'; e.target.value = ''; if (!a) return;
+function enDia(r, dia) { // la foto va al día que tocaste, aunque se haya tomado otro. Si su hora no dice de qué entreno es, al más largo de ese día
+  if (!dia || (r.f === dia && (dia === HOY || actDe(r)))) return r;
+  const l = entrenos(dia).sort((a, b) => b.min - a.min); return { ...r, f: dia, a: l.length ? l[0].hora : '' };
+}
+async function traeFoto(e, cual) { const dia = abierta === 'fotodia' ? diaTu : null, a = e.target.files[0], viva = e.target.id === 'camara'; e.target.value = ''; if (!a) return;
   try { const b = cual === 'y' ? await achicar(a, 540, 720) : await achicar(a, 1080, 1350);
-    if (!comp) { if (cual === 'y') return; comp = { r: {} }; }
-    if (cual === 'f') { const h = viva ? new Date() : await momento(a), f = iso(h); comp.r = { f, o: f, h: h.getHours() * 60 + h.getMinutes(), a: null }; }
+    if (cual === 'y' && !comp) return;
+    if (cual === 'f') { const h = viva ? new Date() : await momento(a), f = iso(h), m = h.getHours() * 60 + h.getMinutes();
+      if (!comp || dia) { if (comp) for (const k of ['f', 'y']) comp[k] && URL.revokeObjectURL(comp[k].u); comp = { r: enDia({ f, o: f, h: m, a: null }, dia), dia }; }
+      else comp.r = comp.r.a == null ? enDia({ f, o: f, h: m, a: null }, comp.dia) : { ...comp.r, o: f, h: m }; } // al repetirla, se queda con el entreno que ya elegiste
     if (comp[cual]) URL.revokeObjectURL(comp[cual].u); comp[cual] = { b, u: URL.createObjectURL(b) };
     if (abierta === 'fotonueva') rellenar('fotonueva'); else abrir('fotonueva', $('tu').querySelector('.btnp'));
   } catch { aviso('No se pudo abrir esa foto. Prueba con otra.'); } }
 const elegir = r => `<div class="pildoras" style="margin-top:.7rem">${[...entrenos(r.f).map(a => ({ f: r.f, a })), ...recientes()].filter((x, i, l) => l.findIndex(y => y.f === x.f && y.a.hora === x.a.hora) === i).slice(0, 7).map(({ f, a }) => `<button data-ent="${f} ${a.hora}" aria-pressed="${r.f === f && (r.a ?? r.d?.hora) === a.hora}">${esc(deporte(a))}, ${f === HOY ? 'hoy' : f === AYER ? 'ayer' : dt.corta(f)} ${a.hora}</button>`).join('')}${r.a == null && r.d ? '' : `<button data-ent="${r.o || r.f} auto" aria-pressed="${r.a == null}">Según la hora de la foto</button>`}<button data-ent="" aria-pressed="${r.a === ''}">Ninguno</button></div>`;
 Object.assign(FICHA, {
   fotonueva: () => { if (!comp) return { t: 'Foto', s: '', h: '' }; const r = comp.r, a = actDe(r); r.d = a ? copiaAct(a) : null; r.s = comp.y ? 1 : 0;
-    return { t: 'Tu foto', s: 'Así quedará', h: `<div class="marco" style="max-width:min(17rem,40dvh)">${marco(r, '', { f: comp.f.u, y: comp.y?.u })}</div>
+    return { t: 'Tu foto', s: r.f === HOY ? 'Así quedará' : `Para el ${dt.larga(r.f)}`, h: `<div class="marco" style="max-width:min(17rem,40dvh)">${marco(r, '', { f: comp.f.u, y: comp.y?.u })}</div>
       <div class="par" style="grid-template-columns:1fr 1fr"><label class="boton" for="camyo">${comp.y ? 'Repetir la tuya' : 'Agregar una tuya'}</label><label class="boton" for="camara">Repetir foto</label></div>
       <section><h3 class="rot">¿De qué entreno es?</h3>${elegir(r)}</section>
       <button class="btnp" data-foto-guarda style="margin-top:1.4rem">Guardar</button><p class="sub" style="margin-top:.8rem;text-align:center">Queda en tu repositorio privado, sin la ubicación.</p>` }; },
+  fotodia: () => { const f = diaTu, v = vivas().filter(([, r]) => r.f === f), l = entrenos(f);
+    return { t: f === HOY ? 'Hoy' : f === AYER ? 'Ayer' : dt.larga(f), s: v.length ? `${v.length} ${v.length === 1 ? 'foto' : 'fotos'}` : 'Sin fotos todavía', h: `${v.length ? `<div class="tira ${v.length > 1 ? 'varias' : ''}">${v.map(([id, r]) => `<button class="marco press" data-foto-ver="${id}" aria-label="Ver ${r.d ? esc(r.d.n) : 'foto'}">${marco(r, id)}</button>`).join('')}</div>` : ''}
+      <div class="par"${v.length ? '' : ' style="margin-top:.4rem"'}><label class="btnp" for="camara">${ico(I.camara, 20, 2.2)}${v.length ? 'Tomar otra' : 'Tomar foto'}</label><label class="boton" for="galeria">Elegir</label></div>
+      <section><h3 class="rot">Entrenos de ese día</h3>${l.length ? `<div class="carta" style="padding-block:.1rem">${l.map(a => `<div class="rango cab"><span><span class="rot">${esc(deporte(a))}</span><br><span class="sub">${a.hora}, ${num(a.min)} min</span></span><span class="n" style="color:var(--strain)">${num(a.strain, 1)}</span></div>`).join('')}</div>` : `<p class="sub">${f === HOY ? 'El reloj aún no envía ninguno. La foto se unirá sola cuando llegue.' : 'No hay ninguno. La foto se guarda igual en este día.'}</p>`}</section>`, al: c => ponFotos(c) }; },
   foto: () => { const r = fotos[verFoto]; if (!r || r.b) return { t: 'Foto', s: '', h: '<p class="sub">Esta foto ya no está.</p>' }; const d = r.d;
     return { t: d ? esc(d.n) : 'Foto', s: `${dt.larga(r.f)}${d ? `, ${d.hora}` : ''}`, h: `<div class="marco" style="max-width:min(100%,24rem)">${marco(r, verFoto)}</div>
       ${d ? `<section><div class="carta tercio">${cifrasDe(d, true).map(([v, u]) => `<span><span class="n"${u === 'strain' ? ' style="color:var(--strain)"' : ''}>${v}</span><span class="sub">${u}</span></span>`).join('')}</div></section>` : ''}
@@ -797,7 +807,7 @@ async function llevarFotos() { // una subida cada vez; si algo cambia mientras t
   const otra = llevando === 'otra'; llevando = null; if (otra) return llevarFotos(); if (parte === 'tu') pintarTu();
 }
 document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const s = b.dataset;
-  if (s.fotoVer) { verFoto = s.fotoVer; abrir('foto', b); } else if ('fotoSigue' in s) abrir('fotonueva', b); else if ('fotoGuarda' in s) guardarFoto(b);
+  if (s.diaFoto) { diaTu = s.diaFoto; abrir('fotodia', b); } else if (s.fotoVer) { verFoto = s.fotoVer; abrir('foto', b); } else if ('fotoSigue' in s) abrir('fotonueva', b); else if ('fotoGuarda' in s) guardarFoto(b);
   else if (s.mes) { const [y, m] = mesTu.split('-').map(Number), n = new Date(y, m - 1 + +s.mes, 1); mesTu = `${n.getFullYear()}-${dosc(n.getMonth() + 1)}`; pintarTu(); const x = $('tu').querySelector(`[data-mes="${s.mes}"]`); (x.disabled ? $('tu').querySelector('[data-mes]:not(:disabled)') : x)?.focus({ preventScroll: true }); }
   else if ('ent' in s) { const r = abierta === 'fotonueva' ? comp.r : fotos[verFoto], [f, h] = s.ent.split(' '), y = $('cont').scrollTop; if (f) r.f = f; r.a = !f ? '' : h === 'auto' ? null : h; if (h === 'auto' || !f) r.d = null;
     if (abierta === 'foto') { r.t = Date.now(); completar(); guardar('fotos', fotos); NUBE.fotosPendientes(true); pintarTu(); llevarFotos(); } rellenar(abierta); $('cont').scrollTop = y; $('cont').querySelector(`[data-ent="${s.ent}"]`)?.focus({ preventScroll: true }); }
@@ -822,7 +832,7 @@ async function pedir(ruta, cuerpo) {
   if (r.status === 401) location.replace('/entrar'); if (!r.ok) throw new Error(r.status); return r.json();
 }
 function recargar() { // trae los datos nuevos y te deja en el mismo día, a la misma altura y con la misma ficha
-  const h = /^(ir|editar|foto|fotonueva)$/.test(abierta) ? null : abierta;
+  const h = /^(ir|editar|foto|fotonueva|fotodia)$/.test(abierta) ? null : abierta;
   try { sessionStorage.setItem(PRE + 'sitio', JSON.stringify({ hoy: HOY, f: dias[sel].fecha, ult: sel === ULTIMO, p: parte, y: scrollY, h, hy: h ? $('cont').scrollTop : 0, v: notas(dias[sel]) })); } catch {}
   location.replace(location.pathname);
 }
