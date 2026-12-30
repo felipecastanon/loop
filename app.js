@@ -1,5 +1,5 @@
 'use strict';
-if (document.documentElement.dataset.v !== '75744122256d') {
+if (document.documentElement.dataset.v !== 'f3b221c78937') {
   let n = 6; try { n = +sessionStorage.getItem('sh-v') || 0; sessionStorage.setItem('sh-v', n + 1); } catch {}
   if (n < 6) setTimeout(() => location.reload(), 300 + 500 * n);
   else document.getElementById('app').innerHTML = '<p style="padding:6rem 1.4rem;text-align:center">Hay una versión nueva. Cierra la app y vuelve a abrirla.</p>';
@@ -157,15 +157,18 @@ function chispa(m, i) {
   return `<svg class="chispa" width="82" height="30" viewBox="0 0 82 30" aria-hidden="true"><path d="${p}" fill="none" stroke="${m.c}" stroke-width="1.800" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(u)}" cy="${Y(a[u])}" r="3" fill="#fff"/></svg>`;
 }
 const PLAN = [['Al máximo', 1], ['Rendir', .85], ['Ir tirando', .7]];
-let plan = leer('plan', 1), arriba = null; // `arriba`: hora de despertarse elegida a mano, en minutos
+// Lo que eliges en «Sueño de esta noche»: `despertar` en minutos (null: tu hora habitual), `plan` y cuándo lo cambiaste. Se queda hasta que lo cambies y va con el diario, para que el widget diga lo mismo
+const ajustado = a => a && a.t > 0 && a.plan in PLAN && (a.despertar === null || a.despertar >= 0 && a.despertar < 1440) ? { t: a.t, despertar: a.despertar, plan: a.plan } : null;
+let ajustes = ajustado(leer('ajustes')) || { t: leer('plan') == null ? 0 : 1, despertar: null, plan: leer('plan', 1) }, subida;
+function ajustar(o) { ajustes = { ...ajustes, ...o, t: Date.now() }; guardar('ajustes', ajustes); pintarNoche(); clearTimeout(subida); subida = setTimeout(llevarDiario, 800); } // varios toques seguidos, una sola subida
 const SEMANA = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados', 'domingos'];
 const despierto = media(dias.map(d => d.despierto_h).filter(x => x != null)) || .25;
 function noche(d) {
   const w = d.despertar_manana; if (!w) return '';
-  const h = d.sueno_manana_h * PLAN[plan][1], a = arriba ?? w.min;
+  const h = d.sueno_manana_h * PLAN[ajustes.plan][1], a = ajustes.despertar ?? w.min;
   return `<div class="carta" id="noche"><button class="cab press toque" style="width:100%" data-abrir="sueno"><span class="rot">Sueño de esta noche</span>${ico(I.der, 16)}</button>
-    <div class="noche"><div><div class="n">${reloj(a - (h + despierto) * 60)}</div><span class="sub">Acuéstate</span></div><hr><div><div class="paso"><button class="toque" data-desp="-15" aria-label="Despertar 15 minutos antes">${ico(I.menos, 14, 2.6)}</button><span class="n" aria-live="polite">${reloj(a)}</span><button class="toque" data-desp="15" aria-label="Despertar 15 minutos después">${ico(I.mas, 14, 2.6)}</button></div><span class="sub">${a !== w.min ? 'Elegida por ti' : w.dia == null ? 'Tu hora habitual' : `Tu hora de los ${SEMANA[w.dia]}`}</span></div></div>
-    ${seg('plan', PLAN.map(p => p[0]), plan)}<p class="sub" style="margin-top:.7rem">${hmL(h)} de sueño, el ${PLAN[plan][1] * 100} % de lo que necesitas.</p></div>`;
+    <div class="noche"><div><div class="n">${reloj(a - (h + despierto) * 60)}</div><span class="sub">Acuéstate</span></div><hr><div><div class="paso"><button class="toque" data-desp="-15" aria-label="Despertar 15 minutos antes">${ico(I.menos, 14, 2.6)}</button><span class="n" aria-live="polite">${reloj(a)}</span><button class="toque" data-desp="15" aria-label="Despertar 15 minutos después">${ico(I.mas, 14, 2.6)}</button></div><span class="sub">${ajustes.despertar != null ? 'Elegida por ti' : w.dia == null ? 'Tu hora habitual' : `Tu hora de los ${SEMANA[w.dia]}`}</span></div></div>
+    ${seg('plan', PLAN.map(p => p[0]), ajustes.plan)}<p class="sub" style="margin-top:.7rem">${hmL(h)} de sueño, el ${PLAN[ajustes.plan][1] * 100} % de lo que necesitas.${ajustes.despertar != null ? ` <button class="volver toque" data-desp="0">Volver a las ${reloj(w.min)}</button>` : ''}</p></div>`;
 }
 const VITALES = ['hrv', 'rhr', 'resp', 'spo2'];
 
@@ -445,10 +448,11 @@ const AUTO = Object.entries(D.habitos).map(([k, t]) => ({ t, ...impacto(d => d.h
 const ETIQ = { alcohol: 'Alcohol', cafeina: 'Cafeína por la tarde', cena: 'Cena tarde', pantalla: 'Pantallas en la cama', viaje: 'Viaje', enfermo: 'Enfermo' };
 let diario = leer('diario', {}), propias = leer('etiquetas', []), marcas = leer('marcas', {}); // `marcas`: cuándo se anotó cada día
 const apuntar = () => guardar('diario', diario) && guardar('marcas', marcas) && guardar('etiquetas', propias);
-const paquete = () => ({ dias: Object.fromEntries([...new Set([...Object.keys(diario), ...Object.keys(marcas)])].map(f => [f, { t: marcas[f] || 1, v: diario[f] || null }])), etiquetas: propias });
+const paquete = () => ({ dias: Object.fromEntries([...new Set([...Object.keys(diario), ...Object.keys(marcas)])].map(f => [f, { t: marcas[f] || 1, v: diario[f] || null }])), etiquetas: propias, ...(ajustes.t && { ajustes }) });
 function unir(o) { // de cada día se queda lo último anotado, en el móvil o en el Mac
   let c = false; for (const [f, { t, v }] of Object.entries(o.dias)) if (t > (marcas[f] || (diario[f] ? 1 : 0))) { marcas[f] = t; if (v) diario[f] = v; else delete diario[f]; c = true; }
   const e = [...new Set([...propias, ...o.etiquetas])]; if (e.length > propias.length) { propias = e; c = true; }
+  const a = ajustado(o.ajustes); if (a && a.t > ajustes.t) { ajustes = a; guardar('ajustes', a); c = true; }
   if (c) apuntar(); return c;
 }
 if (D.diario) unir(D.diario);
@@ -643,10 +647,10 @@ document.addEventListener('click', e => {
     if (c.dataset.seg === 'per') { per = i; tendencia($('cont').querySelector('[data-g=tend]'), abierta.startsWith('met:') ? abierta.slice(4) : abierta, sel); }
     else if (c.dataset.seg === 'rev') { rev = i; pags.forEach((e, j) => { marcar(e.querySelector('[data-seg=rev]'), i); e.querySelector('.repaso').innerHTML = repaso(j); }); }
     else if (c.dataset.seg === 'dep') simular(i);
-    else { plan = i; guardar('plan', i); pintarNoche(); }
+    else ajustar({ plan: i });
     return; }
   const w = e.target.closest('[data-desp]');
-  if (w) { const u = dias[dias.length - 1]; arriba = ((arriba ?? u.despertar_manana.min) + +w.dataset.desp + 1440) % 1440; pintarNoche(); document.querySelector(`#noche [data-desp="${w.dataset.desp}"]`).focus({ preventScroll: true }); return; }
+  if (w) { const m = dias[dias.length - 1].despertar_manana.min, x = +w.dataset.desp, a = x ? ((ajustes.despertar ?? m) + x + 1440) % 1440 : m; ajustar({ despertar: a === m ? null : a }); document.querySelector(`#noche [data-desp="${x || 15}"]`).focus({ preventScroll: true }); return; }
   const n = e.target.closest('[data-diario]'); if (n) { anotar(n.closest('[data-dia]').dataset.dia, n.dataset.diario); return; }
   const j = e.target.closest('[data-dia-ir]'); if (j) { foco = $('fecha'); cerrar(); if (parte === 'mas' || j.closest('.repaso')) irParte('inicio'); saltarA(+j.dataset.diaIr); return; }
   const p = e.target.closest('[data-ir]'); if (p) { if (abierta) { foco = null; cerrar(); if (p.dataset.ir === parte) return; } irParte(p.dataset.ir); return; }

@@ -55,7 +55,8 @@ window.SH = (() => {
       try { const r = await gh(`/contents/diario.json?ref=${RAMA}`); sha = r.sha; suyo = JSON.parse(deB64(r.content)); } catch (e) { if (e.codigo !== 404) throw e; }
       const dias = { ...suyo.dias };
       for (const [f, e] of Object.entries(mio.dias)) if (!dias[f] || e.t > dias[f].t) dias[f] = e;
-      const junto = { dias, etiquetas: [...new Set([...suyo.etiquetas, ...mio.etiquetas])] };
+      const ajustes = (mio.ajustes?.t || 0) > (suyo.ajustes?.t || 0) ? mio.ajustes : suyo.ajustes; // la hora de despertar: también gana la última
+      const junto = { dias, etiquetas: [...new Set([...suyo.etiquetas, ...mio.etiquetas])], ...(ajustes && { ajustes }) };
       if (JSON.stringify(junto) === JSON.stringify(suyo)) return junto;
       try { await gh('/contents/diario.json', { metodo: 'PUT', cuerpo: { message: 'Diario', branch: RAMA, content: b64(JSON.stringify(junto)), ...(sha && { sha }) } }); return junto; }
       catch (e) { if (e.codigo !== 409 && e.codigo !== 422) throw e; await dormir(400 * (i + 1)); } // alguien escribió a la vez: se repite con lo suyo
@@ -65,7 +66,7 @@ window.SH = (() => {
 
   const puerta = (m = '') => { $('puerta').hidden = false; $('app').inert = true; $('pmal').textContent = m; };
   function salir(motivo) { // borra todo lo de este teléfono; si te echa GitHub, menos lo que anotaste y no llegó a subir
-    const deja = motivo && ls.lee(PENDIENTE) ? /^sh\.(diario|marcas|etiquetas)$|^sh-pendiente$/ : /^$/;
+    const deja = motivo && ls.lee(PENDIENTE) ? /^sh\.(diario|marcas|etiquetas|ajustes)$|^sh-pendiente$/ : /^$/;
     Object.keys(localStorage).filter(k => /^sh[-.]/.test(k) && !deja.test(k)).forEach(k => localStorage.removeItem(k));
     if (motivo) try { sessionStorage.setItem('sh-motivo', motivo); } catch {}
     location.replace(location.pathname);
